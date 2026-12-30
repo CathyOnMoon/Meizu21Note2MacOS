@@ -3,7 +3,7 @@
 > **Meizu 21 Note（m2468，M468Q，骁龙 8 Gen 2 / SM8550）原生运行 macOS 27.3 的 UniXNU 移植。**
 > 目标：能登录 Apple 账户、使用 App Store 的桌面 macOS；Flyme 原样保留在槽位 a，双系统共存。
 >
-> **Current status: stage E4 — the firmware runs on the device. The first boot image ([run 52681280841](https://github.com/CathyOnMoon/Meizu21Note2MacOS/actions/runs/52681280841)) was started by the bootloader on 2026-12-30, got through SEC and the DXE core and drew its log on the panel, then crashed in the vendor PMIC driver (boot 1). The second image drops that driver; boot 2 is next. See [docs/STATE.md](docs/STATE.md) (中文).**
+> **Current status: stage E4 — the firmware runs on the device. Boot 1 (2026-12-30) crashed in the vendor PMIC driver; boot 2, with that driver dropped, ran the whole ordered driver list (UFS, partition, FAT, USB, buttons, display, BDS) and stopped at a debug probe that touched the unconfigured SPMI arbiter. The third image drops the probe; boot 3 is next. See [docs/STATE.md](docs/STATE.md) (中文).**
 > Only `boot_b` and the slot metadata have ever been written; `boot_a` and every boot-chain partition are untouched, Flyme is the daily system on slot a.
 
 这是 **UniXNU** 生态里的一个「格式 2」设备仓库：`board.toml` 描述板子，UniXNU 的构建驱动
@@ -79,7 +79,7 @@ scripts/make-images.sh --uefi ../uefi-m2468 --kernel --init-data   # + esp.img +
 | 阶段 | 内容 | 状态 |
 |---|---|---|
 | 0 | 仓库、固件板级包、CI | ✅ 进行中（本仓库） |
-| 1 | 固件点亮屏幕：UEFI 文字 / UniXNU 菜单 | 🔶 启动 1 出了 UEFI 文字（到 DXE 核心，崩在 PMIC 驱动）；等启动 2 |
+| 1 | 固件点亮屏幕：UEFI 文字 / UniXNU 菜单 | 🔶 启动 2：整张驱动启动顺序表跑完（UFS / 分区 / FAT / USB / 按键 / 显示 / BDS），停在一个调试探针上；启动 3 去掉它 |
 | 2 | DarwinBoot → XNU 内核入口（自动复位验证） | ⏳ |
 | 3 | 显示（复用 bootloader 帧缓冲）、触控（Goodix Berlin） | ⏳ |
 | 4 | GPU（Adreno 740 + NativeMetal）、Wi-Fi/蓝牙、音频、电源 | ⏳ |

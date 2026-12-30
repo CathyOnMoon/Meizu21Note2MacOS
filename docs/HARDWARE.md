@@ -83,4 +83,5 @@ XBL → ABL（读 boot_<当前槽>；忽略 ramdisk，不追加 DTB，自带 ven
 ```
 
 E4 启动 1（2026-12-30）实测到第三行：ABL 加载并启动了 `boot_b` 里的 boot.img，UEFI 的 SEC 和 DXE 核心运行，
-调试文字画在 bootloader 的帧缓冲上；随后崩在高通 `PmicDxeLa` 驱动（`docs/STATE.md`）。UFS → rawdump → 菜单之后各步尚未跑到。
+调试文字画在 bootloader 的帧缓冲上；随后崩在高通 `PmicDxeLa` 驱动。启动 2 去掉它后，整张启动顺序表跑完（UFS、分区、FAT、USB、
+按键、显示、BDS 的驱动都执行了），停在一个读 SPMI 通道寄存器的调试探针上（`docs/STATE.md`）。UEFI 能否读到 rawdump、菜单能否起来，等启动 3。

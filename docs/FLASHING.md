@@ -61,7 +61,10 @@ fastboot reboot
 `rawdump` 上还没有载荷，菜单能起来就算固件点亮成功。**拍照**存到 `evidence/<日期-序号>/`。
 
 **固件没有超时、也没有温度管理**：画面停住不动就是固件卡住了，**3 分钟内**由你长按电源结束
-（启动 1 实测：停在 `Synchronous Exception … SPMI.dll`，是高通 PMIC 驱动崩了，见 `STATE.md`）。
+（启动 1 停在 `Synchronous Exception … SPMI.dll`，启动 2 停在 `… SpmiResetDxe.pdb`，都是驱动崩了，见 `STATE.md`）。
+
+**拍照要拍全**：屏幕日志是一个环（写满后回到顶部覆盖，新旧行之间有一个空行，`PITFALLS.md` 第 35 条）。
+**分上下两张、稍微重叠**把整块屏幕拍下来；只拍下半截会把最新的一段当成最旧的来读。
 
 **无论成功失败，测试结束都回槽 a**（`--set-active=a` 会把槽 a 也复位成 `successful:no`、`retry-count:7`——E4 实测；
 Flyme 完整启动一次后系统会重新标记，所以回去后让手机正常开机一次，不要马上断电）：
@@ -76,7 +79,8 @@ fastboot reboot
 - 黑屏、几秒后自己回 fastboot / 重启循环：固件在 SEC 就挂了。等 ABL 的 7 次重试耗尽自动回 fastboot，或长按电源。
 - 屏幕亮但没文字：显示 PCD 或帧缓冲地址不对。
 - 有 UEFI 文字但没菜单：看最后几行日志（UFS / FAT 相关即 ESP 问题）。
-- 文字停在 `Synchronous Exception at …` 加模块名：某个 DXE 驱动崩了，固件在死循环（启动 1）。拍照、记下模块名和偏移；长按电源结束。
+- 文字停在 `Synchronous Exception at …` 加模块名：某个 DXE 驱动崩了，固件在死循环（启动 1、2）。拍照、按环形顺序读出模块名和偏移；长按电源结束。
+- 最后是 `Error: Image at … start failed: …` 但后面还有别的行：只是那一个驱动返回了错误码（启动 2 的 `RscDxe: No mapping`），固件继续往下走，不一定是故障点。
 
 ## 3. 阶段 2 起：加内核载荷（写 boot_b + rawdump）
 
