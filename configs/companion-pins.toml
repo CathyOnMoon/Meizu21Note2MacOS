@@ -19,4 +19,4 @@ commit = "2ff51c48d99817a3ae586108388e8a3af4cd219b"
 # Owned by the owner of this repository (a fork of UniXNU/uefi-sheng at f8cd5789f33614fabee0901fbb512b050efbaa58
 # with Platforms/Meizu/m2468Pkg).
 repository = "uefi-m2468"
-commit = "19cd7fe57dc71701d96ff074f1e057198e0af823"
+commit = "0ae400d8060004a2bf875a408928fbbd63ddaf9c"
