@@ -1,1 +1,17 @@
-# Board patch paths, one per line in application order.
+# m2468 board patch paths for xnu-12377, one per line in application order.
+#
+# The four patches are UniXNU/UniXNU-sheng's device series (patches/xnu-12377, revision d08f67e1,
+# BSD-2-Clause-Patent) taken verbatim: the platform bring-up of the same SoC under xnu-12377 -
+# the CPU idle time helper, the Edge scheduler defaults of the asymmetric clusters, the optional
+# source-storage start hook, and the bring-up patch itself (16-bit ASIDs, the user address space
+# size switch, stack shift for the kexts' stack-room reads, idle/WFI under the hypervisor, SIGP
+# recovery, exception and IOKit fixes). XnuPrelink's macOS 27.3 reviewed sites require
+# _unixnu_kernel_stack_shift from the last one (CI run 52782032856). Verified on a sparse xnu
+# ac9718fb tree to apply after the arch, soc and macOS 27.3 series with no offset.
+#
+# Hooks these patches reference that this board has no driver for yet are defined inertly by
+# scripts/build-board-hooks.py (weak, so a real driver's definition wins).
+zzye-sheng-cpu-idle.patch
+zzyf-sheng-amp.patch
+source-storage-runtime.patch
+zzzz-sheng-ipados27-bringup.patch

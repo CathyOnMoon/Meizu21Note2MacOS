@@ -9,7 +9,8 @@ the vendor DXE drivers of the firmware come from Project-Silicium/Device-Binarie
 Sources this repository draws on, with their licenses:
 
   UniXNU/UniXNU                      BSD-2-Clause-Patent  framework, profiles, scripts/package.sh
-  UniXNU/UniXNU-sheng                BSD-2-Clause-Patent  board values of the same SoC
+  UniXNU/UniXNU-sheng                BSD-2-Clause-Patent  board values of the same SoC; its xnu-12377 device
+                                     patch series, taken verbatim into patches/xnu-12377
   UniXNU/UniXNU-sm8550-common        BSD-2-Clause-Patent  SoC profile (soc.toml, sm8550.dtsi)
   UniXNU/uefi-sheng                  BSD-2-Clause-Patent  Mu-Silicium fork the firmware repository starts from
   RiverKawa271828/uefi-m2381        BSD-2-Clause-Patent  Meizu 20 board package (uefi-m2468 skeleton)
