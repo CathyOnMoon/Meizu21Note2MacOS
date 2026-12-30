@@ -34,7 +34,9 @@ include = [
 [kernel]
 defconfig = "m2468_macos_defconfig"
 config_fragments = ["arch:configs/common.config", "os:configs/macos.config"]
-patch_series = ["arch:patches/xnu/series", "soc:patches/xnu/series", "os:patches/xnu/series", "device:patches/xnu/series"]
+# The macOS 27.3 profile builds xnu-12377, so the SoC feed and this board name their xnu-12377 series
+# (the feed's patches/xnu set targets the older kernel and no longer applies: CI run 52771114084).
+patch_series = ["arch:patches/xnu/series", "soc:patches/xnu-12377/series", "os:patches/xnu/series", "device:patches/xnu-12377/series"]
 # Complete and ordered: an array replaces the profile list. The two crypto and pthread recipes
 # come first because the XNU link force-loads their archives (CONFIG_XNU_SOURCE_CORECRYPTO14,
 # CONFIG_XNU_SOURCE_PTHREAD of the arm64e profile).
