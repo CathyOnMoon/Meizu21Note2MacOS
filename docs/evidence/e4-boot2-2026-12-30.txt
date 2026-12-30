@@ -1,0 +1,132 @@
+# Stage E4, boot 2 — Meizu 21 Note (M468Q), 2026-12-30. Second boot of the project's firmware.
+# Image: boot.img of CI run 52751123951 (uefi-m2468 7d93e911249df083bedae5c99ba009d6d78cac6d, Binaries 036ba9f7; PmicDxeLa dropped),
+#        1232896 bytes, sha256 37a20b658137a781f9977721a300acdaf81af3363eb73c46aedd329912fedad2 (scripts/check-images.py: 109 modules,
+#        PmicDxe absent from the volume and from the DXE apriori list).
+# Phone on slot a in fastboot, bootloader unlocked. Every write below was confirmed by the owner one command at a time.
+
+## Precheck (read-only)
+device state: fastboot
+unlocked: yes
+current-slot: a
+slot-successful:a: yes
+slot-unbootable:a: no
+slot-retry-count:a: 6
+slot-successful:b: no
+slot-unbootable:b: no
+slot-retry-count:b: 5
+partition-size:boot_a:  0x6000000
+partition-size:boot_b:  0x6000000
+battery-voltage: 4368
+image: images/firmware-run4/boot.img 1232896 bytes sha256 37a20b658137a781f9977721a300acdaf81af3363eb73c46aedd329912fedad2
+
+## fastboot flash boot_b images/firmware-run4/boot.img
+Failed to fetch first 1048576 bytes of super partition
+Sending 'boot_b' (1204 KB)                         OKAY [  0.029s]
+Writing 'boot_b'                                   OKAY [  0.011s]
+Finished. Total time: 0.070s
+Slot state after the flash:
+current-slot: a
+slot-unbootable:b: no
+slot-successful:b: no
+slot-retry-count:b: 7
+
+## fastboot --set-active=b
+Finished. Total time: 0.040s
+current-slot: b
+slot-unbootable:b: no
+slot-successful:b: no
+slot-retry-count:b: 7
+
+## fastboot reboot
+reboot issued at 20:50:33 (boot 2, image run 52751123951, firmware 7d93e91)
+Rebooting                                          OKAY [  0.000s]
+Finished. Total time: 0.000s
+
+## What the panel showed (photo docs/evidence/e4-boot2-screen-2026-12-30.jpg: the lower ~60 % of the panel)
+The on-screen log is a ring (Silicium FrameBufferSerialPortLib wraps to the top when the panel is full and
+clears the line it writes and the next one): below the blank line are the OLDEST visible lines, read down to
+the bottom edge, then from the top edge down to the blank line for the NEWEST. Chronological order of the photo:
+
+  InstallProtocolInterface: 18A031AB-B443-4D1A-A5C0-0C09261E9F71 BF5FED68     (DriverBinding)
+  InstallProtocolInterface: 387477C1-69C7-11D2-8E39-00A0C969723B BF5FEF70     (SimpleTextIn)
+  InstallProtocolInterface: DD9E7534-7762-4698-8C14-F58517A625AA BF5FEFA0     (SimpleTextInEx)
+  InstallProtocolInterface: 31878C87-0B75-11D5-9A4F-0090273FC14D BF5FF010
+  InstallProtocolInterface: 8D59D32B-C655-4AE9-9B15-F25904992A43 BF5FF068
+  InstallProtocolInterface: 387477C2-69C7-11D2-8E39-00A0C969723B BF5FED80     (SimpleTextOut)
+  InstallProtocolInterface: 387477C2-69C7-11D2-8E39-00A0C969723B BF5FEE90     (SimpleTextOut)
+  Loading driver CCCB0C28-4B24-11D5-9A5A-0090273FC14D
+  InstallProtocolInterface: 5B1B31A1-9562-11D2-8E3F-00A0C969723B BF8413C0     (LoadedImage)
+  Loading driver at 0x000BF583000 EntryPoint=0x000BF585050 GraphicsConsoleDxe.efi
+  InstallProtocolInterface: BC62157E-3E33-4FEC-9920-2D3B36D750DF BF841718     (LoadedImageDevicePath)
+  ProtectUefiImage - 0xBF8413C0
+   - 0x00000000BF583000 - 0x000000000000071000
+  InstallProtocolInterface: 18A031AB-B443-4D1A-A5C0-0C09261E9F71 BF58D158     (DriverBinding)
+  Loading driver EA888DF7-D431-44AF-844C-7B29390F2758
+  InstallProtocolInterface: 5B1B31A1-9562-11D2-8E3F-00A0C969723B BF7978C0     (LoadedImage)
+  Loading driver at 0x000BF770000 EntryPoint=0x000BF771000 RscDxe.efi
+  InstallProtocolInterface: BC62157E-3E33-4FEC-9920-2D3B36D750DF BF797618     (LoadedImageDevicePath)
+  ProtectUefiImage - 0xBF7978C0
+   - 0x00000000BF770000 - 0x00000000000009000
+  InstallProtocolInterface: 38D6CDF0-C281-4345-9B1E-49DFB3126923 BF7770D8     (ComponentName2)
+  Error: Image at 000BF770000 start failed: No mapping                            (RscDxe, last apriori entry)
+  [top of the panel, not in the photo: the lines printed between RscDxe and the exception]
+  Synchronous Exception at 0x00000000BF487860
+  PC 0x0000BF487860 (0x0000BF485000+0x00002860) [ 0] SpmiResetDxe.pdb
+  PC 0x0000BF487200 (0x0000BF485000+0x00002200) [ 0] SpmiResetDxe.pdb
+  PC 0x0000C6916E98 (0x0000C690A000+0x0000CE98) [ 1] DxeCore.pdb
+  PC 0x0000C691A9D8 (0x0000C690A000+0x000109D8) [ 1] DxeCore.pdb
+  PC 0x0000C690E880 (0x0000C690A000+0x00004880) [ 1] DxeCore.pdb
+  PC 0x0000C690C260 (0x0000C690A000+0x00002260) [ 1] DxeCore.pdb
+  PC 0x0000C690C250 (0x0000C690A000+0x00002250) [ 1] DxeCore.pdb
+  PC 0x0000A7103974
+  [ 0] .../uefi-m2468/Build/m2468Pkg/DEBUG_CLANGPDB/AARCH64/m2468Pkg/Drivers/SpmiResetDxe/SpmiResetDxe/DEBUG/SpmiResetDxe.pdb
+  [ 1] .../uefi-m2468/MdeModulePkg/Core/Dxe/DxeMain/DEBUG/DxeCore.pdb
+  X0 0x00000000C500008  X1 0x000000000001DA00  X2 0x0000000000000002  X3 0x0000000000000004
+  X4 0x0000000000000000  X5 0x0000000000CE1458  X6 0x0000000000000000  X7 0x0000000000000020
+  X8 0xFFFFFFFFFFFFFFC0  X9 0x0000000000000004  X10 0x000000000000000C  X11 0x0000000000004F0
+  X12 0x0000000000000018  X13 0x00000000000013C0  X14 0x0000000000000006  X15 0x00000000C500018
+  X16 0x0000000000000000  X17 0x0000000000000005  X18 0x0000000000000000  X19 0x00000000C500008
+  X20 0x00000000BF489AE0  X21 0x0000000000000000  X22 0x00000000BF796118  X23 0x0000000000000000
+  (rest of the X and V registers not in the photo)
+  SP 0x00000000A764BBA0  ELR 0x00000000BF487860  SPSR 0x42000205  FPSR 0x00000010
+  ESR 0x96000010          FAR 0x00000000C500008
+   ESR : EC 0x25  IL 0x1  ISS 0x00000010
+  Data abort: Synchronous external abort
+  Stack dump: (16 lines, from SP-256 to SP+232)
+  ASSERT [ArmCpuDxe] CpuExceptionHandlerLib.c(438): ((BOOLEAN)(0==1))
+  (the handler ends in CpuDeadLoop: nothing ran after this)
+
+## Interpretation
+- The apriori list ran to its last entry (ConPlatformDxe, ConSplitterDxe, GraphicsConsoleDxe, RscDxe): the storage path
+  (DiskIo, Partition, Fat, UFSDxe), the USB stack, ButtonsDxe, SimpleFbDxe and BdsDxe all dispatched without an exception.
+  RscDxe returning EFI_NO_MAPPING is the only error line of that phase.
+- The drivers outside the apriori list are dispatched afterwards; SpmiResetDxe (leluo123's register probe, depex TRUE)
+  read 0x0C500008 (SPMI channel 0 status) and took a synchronous external abort. The core and cnfg reads before it did not
+  fault. This is the direct proof that the SPMI arbiter is unusable in the state the ABL leaves it (the cause of boot 1).
+- The exception handler of ArmCpuDxe dumps and dead-loops, so nothing after SpmiResetDxe ran: the remaining drivers,
+  BDS and the UniXNU menu are still unseen.
+- Fix for boot 3: uefi-m2468 b20169d5a34bbc27d9cbd9a77f3c969307530197 removes SpmiResetDxe.
+- The panel shows the log as a ring (wraps to the top, no scrolling); the photo covers only the lower ~60 %, so the lines
+  between RscDxe and the exception (other non-apriori drivers, "[SPMI] === probe begin ===") were not captured.
+
+## Back in fastboot at 20:53:23 (owner held power, then volume down + power)
+current-slot: b
+slot-unbootable:a: no
+slot-successful:a: yes
+slot-retry-count:a: 6
+slot-unbootable:b: no
+slot-successful:b: no
+slot-retry-count:b: 5
+current-slot: b
+
+## Return to slot a (20:57:50, confirmed by the owner; unlocked yes and current-slot b checked first)
+current-slot: a
+slot-successful:a: no
+slot-unbootable:a: no
+slot-retry-count:a: 7
+reboot to Flyme issued at 20:57:50
+Rebooting                                          OKAY [  0.000s]
+Finished. Total time: 0.001s
+Flyme boot_completed=1 at 20:58:15 (reboot to slot a issued 20:57:50)
+ro.boot.slot_suffix=_a
+
