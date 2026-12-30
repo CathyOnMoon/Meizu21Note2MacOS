@@ -1,0 +1,18 @@
+# adb shell getprop (read-only), 2026-12-30, after E1. Flyme 12.7.0.0A, Android 16 (SDK 36).
+# Bootloader lock: ro.boot.flash.locked=1, verifiedbootstate green, vbmeta.device_state locked, veritymode enforcing.
+
+ro.boot.flash.locked             1
+ro.boot.verifiedbootstate        green
+ro.boot.vbmeta.device_state      locked
+ro.oem_unlock_supported          
+sys.oem_unlock_allowed           
+ro.build.display.id              Flyme 12.7.0.0A
+ro.build.version.release         16
+ro.build.version.sdk             36
+ro.product.model                 MEIZU 21 Note
+ro.product.device                Meizu21Note
+ro.boot.slot_suffix              _a
+ro.boot.veritymode               enforcing
+ro.crypto.state                  encrypted
+
+# storage: /dev/fuse       464G 120G  344G  26% /storage/emulated

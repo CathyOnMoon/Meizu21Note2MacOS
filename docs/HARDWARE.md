@@ -1,6 +1,6 @@
 # 硬件清单 — 魅族 21 Note（m2468，M468Q）
 
-每一条都注明来源。标「待实测」的要到真机阶段 E1 用 `fastboot getvar all` 和原厂设备树核对。
+每一条都注明来源。分区、槽位、引导程序状态已于 2026-12-30 在阶段 E1 实测（`fastboot getvar all`，脱敏副本在 `docs/evidence/`）；其余标「待实测」的仍要到真机阶段用原厂设备树核对。
 
 | 项目 | 值 | 来源 |
 |---|---|---|
@@ -17,7 +17,7 @@
 | PMIC | PM8550 / PM8550B / PM8550VE / PM8550VS / PMK8550（SPMI）；PM8010 在本机不应答；充电走 pmic-glink | 主线 DTS 头注释与 `&apps_rsc` |
 | 音频 | ADSP 0x9ea00000（adspslpi 区 0x4080000）；CS35L45 功放 | 主线 DTS |
 | USB | DWC3 0xa600000 | `sm8550.dtsi` 固件包 DXE 列表 |
-| 原厂系统 | Flyme 12.6（Android 13），内核 5.15 | 调研记录；**待实测** |
+| 原厂系统 | Flyme 12.7.0.0A，Android 16（SDK 36），内核 5.15 | E1 实测 `adb shell getprop`；内核版本见 leluo123 主线移植的基线说明 |
 
 ## 内存分区（运行时设备树，leluo123 主线 DTS，16 GB 机）
 
@@ -42,18 +42,30 @@ TZ Stat 0x82700000）——不在 21 Note 的这份表里，**待实测**本机�
 UEFI 栈 0xA7000000–0xA7F00000，FD 在 0xA7100000（3 MiB），内核窗口 0xA8000000+0x10000000，
 显示保留 0xB8000000+0x2B00000，TZApps 0xD8800000+0x7400000。
 
-## 存储分区（**全部待 E1 实测**，以下是已有信息）
+## 存储分区（E1 实测，2026-12-30，`fastboot getvar all`；脱敏副本在 `docs/evidence/`）
 
 | 分区 | 大小 | 用途 / 本项目是否写 |
 |---|---|---|
-| `boot_a` / `boot_b` | 魅族 20 实测约 96 MiB；21 Note 待测 | 本项目**只写 `boot_b`**（约 1 MiB 的 boot.img） |
-| `rawdump` | 128 MiB（leluo123：sda22） | 高通崩溃转储区；leluo123 当 ESP 用。本项目**写**：128 MiB 的载荷 FAT 卷 |
-| `recovery_a` | 魅族 20 实测 100 MiB | 魅族 20 的 UniXNU 移植把 ESP 放这里；本项目不写（备用方案） |
-| `vendor_boot` | 约 96 MB | **红线**。原厂 DTB 在这里，ABL 用它做 BoardDtMatch |
-| `dtbo_b` | 24 MiB | **红线** |
+| `boot_a` / `boot_b` | 各 **96 MiB**（0x6000000） | 本项目**只写 `boot_b`**（约 1.3 MB 的 boot.img） |
+| `rawdump` | **256 MiB**（0x10000000） | 高通崩溃转储区；leluo123 当 ESP 用（他只用了 128 MB）。本项目**写**：256 MiB 的载荷 FAT 卷 |
+| `recovery_a` / `recovery_b` | 各 100 MiB（0x6400000） | 魅族 20 的 UniXNU 移植把 ESP 放这里；本项目不写（**红线**） |
+| `vendor_boot_a/b` | 各 96 MiB | **红线**。原厂 DTB 在这里，ABL 用它做 BoardDtMatch |
+| `dtbo_a/b` | 各 24 MiB | **红线** |
+| `init_boot_a/b`、`vbmeta*`、`uefi_a/b`（5 MiB）、`vm-bootsys_a/b`、`hyp`、`aop*`、`cpucp`、`dsp`、`mdtp*`、`keymaster`、`shrm`、`imagefv`、`uefisecapp`、`qupfw`、`devcfg`、`featenabler`、`xbl_ramdump`、`bluetooth` | — | **红线**（整套 A/B 启动链） |
 | `modem_a/b`、`modemst1/2`、`fsg`、`fsc` | — | **红线**（IMEI 与射频校准） |
-| `userdata` | 约 449 GB（F2FS） | **红线**（macOS 根卷放哪里见 `RISK.md`） |
-| `super`、`metadata`、`xbl*`、`abl`、`tz`、`persist`、`misc`、`init_boot*` | — | **红线** |
+| `userdata` | 499 GB（0x7409593000，f2fs，加密） | **红线**（macOS 根卷放哪里见 `RISK.md`） |
+| `super`（8 GiB）、`metadata`（64 MiB）、`xbl*`、`abl`、`tz`、`persist`、`misc`、`frp`、`devinfo`、`keystore`、`proinfo`、`private`、`param` | — | **红线** |
+
+`max-download-size` 768 MiB；存储 `SM_ UFS`；`product: kalama`；`hw-revision: 20000`。
+
+## 引导程序状态（E1 实测）
+
+- **锁定**：`lock_state:locked`、`unlocked:no`、`secure:yes`、`Device unlocked: false`、`Device critical unlocked: false`、`Verity mode: true`；
+  Android 侧 `ro.boot.flash.locked=1`、`verifiedbootstate green`、`vbmeta.device_state locked`、`veritymode enforcing`。
+  **锁定状态下 `fastboot flash` 一律被拒**；魅族 21 Note 没有官方解锁（`PITFALLS.md` 第 28 条）。
+- 槽位：`current-slot:a`；槽 a `successful=yes`、`unbootable=no`；**槽 b `unbootable=yes`、`successful=yes`**；两边 `retry-count 6`，`slot-count 2`。
+- `fastboot boot` 返回 `unknown command`（E3 实测）：ABL 裁掉了 CmdBoot，和魅族 20 一致。
+- 固件：Flyme 12.7.0.0A（Android 16，SDK 36），`kernel:uefi`，`fastboot-reason:key`。
 
 ## 启动链
 

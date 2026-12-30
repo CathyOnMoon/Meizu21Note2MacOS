@@ -1,0 +1,6 @@
+# fastboot boot boot.img (stage E3, 2026-12-30): download only, writes nothing.
+# Image: run 52681280841, boot.img 1286144 bytes, sha256 9f969f49dbdf70ac3b7f31e94b9692bacbc2e877eea32ae040ddaeb656a226e6.
+
+Sending 'boot.img' (1256 KB)                       OKAY [  0.030s]
+Booting                                            FAILED (remote: 'unknown command')
+fastboot: error: Command failed

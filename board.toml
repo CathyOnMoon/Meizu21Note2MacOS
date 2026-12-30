@@ -120,13 +120,13 @@ embed_ramdisk_in_kernel = false
 ramdisk_compression = "none"
 
 [payload]
-# The FAT volume that goes to the rawdump partition. rawdump is 128 MiB on this phone (the
-# ESP of the mainline Linux port), so the volume is made at 128 MiB: it holds the prelinked
-# macOS kernel collection and its sidecars, uncompressed (the upstream DarwinBoot expands
-# no compressed kernel member). A Data seed does not fit here; it needs the persistent
-# partition of the storage area.
+# The FAT volume that goes to the rawdump partition. rawdump is 256 MiB on this phone (stage E1,
+# fastboot getvar all: 0x10000000; the mainline Linux port used only half of it), so the volume
+# is made at 256 MiB: it holds the prelinked macOS kernel collection and its sidecars,
+# uncompressed (the upstream DarwinBoot expands no compressed kernel member). A Data seed does
+# not fit here; it needs the persistent partition of the storage area.
 volume = "M2468ESP"
-size_mib = 128
+size_mib = 256
 loader = "firmware"
 title = "macOS 27.3 (Meizu 21 Note)"
 timeout = 5

@@ -5,22 +5,26 @@
 
 ## 0. 前提
 
-- 手机 **bootloader 已解锁**（已确认），电量 **≥ 50%**，用原装线直连电脑。
+- 手机 **bootloader 已解锁**——以 `fastboot getvar unlocked` 回答 **`yes`** 为准，不以「设置里开过开关」为准。
+  **2026-12-30 E1 实测本机是 `no`（锁定）**，在此之前下面所有 ⚠️ 命令都会被拒绝，不要尝试。解锁途径见 `PITFALLS.md` 第 28 条。
+- 电量 **≥ 50%**（E1 实测 4352 mV，远高于门槛），用原装线直连电脑。
 - Flyme 自带备份已做，重要数据已导出；官方 Flyme 完整包已下载备用（救砖用）。
 - 电脑：macOS，`fastboot`（`brew install --cask android-platform-tools`），Python ≥ 3.11。
-- 镜像：`images/boot.img`（约 1 MiB）、`images/esp.img`（128 MiB，阶段 2 起才有），
+- 镜像：`images/boot.img`（1,286,144 字节，CI run 52681280841）、`images/esp.img`（256 MiB，阶段 2 起才有），
   `images/SHA256SUMS` 核对无误。镜像只对应**你这台手机**（含平台种子），不要给别人用。
 
 进入 fastboot：关机 → 按住 **音量下 + 电源** 直到出现 fastboot 界面；`fastboot devices` 能看到设备。
 
-## 1. 只读采集（不写任何东西）— 阶段 E1
+## 1. 只读采集（不写任何东西）— 阶段 E1 ✅ 已于 2026-12-30 完成
+
+结果：`docs/HARDWARE.md`「存储分区」「引导程序状态」，脱敏副本 `docs/evidence/`。下次换固件或换机再重做一遍。
 
 ```sh
 mkdir -p evidence/device
 fastboot getvar all 2>&1 | tee evidence/device/fastboot-getvar-all.txt
 ```
 
-记下并填进 `docs/HARDWARE.md`：`current-slot`、`slot-successful:b`、`slot-unbootable:b`、
+记下并填进 `docs/HARDWARE.md`：`unlocked`、`current-slot`、`slot-successful:b`、`slot-unbootable:b`、
 `partition-size:boot_a`、`partition-size:boot_b`、`partition-size:rawdump`、`partition-size:recovery_a`、
 `partition-type:rawdump`、`battery-voltage`、`kernel` 版本。
 
@@ -29,10 +33,14 @@ fastboot getvar all 2>&1 | tee evidence/device/fastboot-getvar-all.txt
 
 ## 2. 阶段 1：固件点亮（只写 boot_b）
 
-前置：`fastboot getvar current-slot` 显示 **a**；`partition-size:boot_b` ≥ `boot.img` 大小（应约 96 MiB ≫ 1 MiB）。
+前置：`fastboot getvar unlocked` 为 **yes**；`current-slot` 为 **a**；`partition-size:boot_b`（E1 实测 96 MiB）≥ `boot.img` 大小（1.3 MB）。
+
+槽 b 在 E1 时带着 `slot-unbootable:b:yes`。第一次 `--set-active=b` 后先 `fastboot getvar slot-unbootable:b` 看标记有没有被清掉，
+没清掉就不要 `reboot`，直接 `--set-active=a` 回去——这台机器的 ABL 对「不可启动槽」的处理没有记录。
 
 ```sh
 shasum -a 256 -c images/SHA256SUMS
+fastboot getvar unlocked                # 必须是 yes
 fastboot getvar current-slot            # 必须是 a
 ```
 
@@ -44,6 +52,7 @@ fastboot flash boot_b images/boot.img
 ⚠️ 切到槽 b 并启动（这一步之后手机会尝试启动我们的固件）：
 ```sh
 fastboot --set-active=b
+fastboot getvar slot-unbootable:b       # 期望变成 no；仍是 yes 就 --set-active=a，不 reboot
 fastboot reboot
 ```
 
@@ -65,7 +74,7 @@ fastboot reboot
 
 ## 3. 阶段 2 起：加内核载荷（写 boot_b + rawdump）
 
-前置同上，另加：`partition-size:rawdump` ≥ `esp.img` 大小（预期 128 MiB）。
+前置同上，另加：`partition-size:rawdump`（E1 实测 256 MiB）≥ `esp.img` 大小（256 MiB）。
 
 ```sh
 fastboot getvar current-slot            # a
@@ -99,6 +108,6 @@ fastboot reboot
 - 不要 `fastboot erase` / `fastboot format` 任何分区。
 - 不要 `fastboot flash` 下列任何名字：`boot_a`、`vendor_boot`、`dtbo`、`init_boot`、`super`、`metadata`、`userdata`、
   `modem*`、`xbl*`、`abl`、`tz`、`persist`、`fsc`、`fsg`、`modemst*`、`misc`、`recovery*`。
-- 不要用 `fastboot boot`（本机 ABL 不支持，报错而已，但别指望）。
+- 不要用 `fastboot boot`：本机 E3 实测返回 `unknown command`，不用再试。
 - 不要在 ESP（rawdump）里放 `dtb` 文件。
 - 不要把带种子/序列号的镜像或 `getvar` 原始输出发给别人或提交到仓库。

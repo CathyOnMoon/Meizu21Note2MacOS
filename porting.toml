@@ -4,7 +4,7 @@ schema_version = 1
 name = "m2468"
 soc = "SM8550"
 os_profile = "macos-27.3-26C5035r"
-summary = "Meizu 21 Note (M468Q): macOS 27.3 through UniXNU on a Mu-Silicium UEFI. Boot chain only so far: the firmware package (assembled from the Meizu 20 port and the mainline Linux port of this phone) builds in CI and produced the first boot.img on 2026-12-30; nothing has run on the device yet. Flyme stays on slot a: the firmware goes to boot_b, the payload FAT volume to rawdump."
+summary = "Meizu 21 Note (M468Q): macOS 27.3 through UniXNU on a Mu-Silicium UEFI. Boot chain only so far: the firmware package builds in CI and produced the first boot.img on 2026-12-30. Stage E1 (2026-12-30) measured the device: boot_b 96 MiB, rawdump 256 MiB, slot b flagged unbootable, and the bootloader is LOCKED (no official unlock exists for this model; the owner decided not to unlock for now), so nothing can be flashed yet. fastboot boot is stripped on this ABL too (E3). Flyme stays on slot a: the firmware goes to boot_b, the payload FAT volume to rawdump."
 
 [[area]]
 id = "configuration"
@@ -18,7 +18,7 @@ inputs = [
   "Platform seed UNIXNU_UNIQUE_CHIP_ID (8 hex digits): passed at build time, kept out of the repository.",
 ]
 configuration = [
-  "board.toml: schema_version 2, [board] os_profile macos-27.3-26C5035r only (no os_overrides), [arch] page_size 16384.",
+  "board.toml: schema_version 2, [board] os_profile macos-27.3-26C5035r only (no os_overrides), [arch] page_size 16384; [payload] size_mib 256 after the stage E1 measurement of rawdump.",
   "board.toml [kernel]: config_fragments arch:configs/common.config and os:configs/macos.config; patch_series arch, soc, os and device series in that order; archives list the two corecrypto-14 recipes, ArmDTPlatform, ArmCpu, libpthread, AppleKeyStoreState and SoftwareAES.",
   "configs/m2468_macos_defconfig: 16 KiB CPU pages, no 4 KiB hash cache, source corecrypto bootstrap, device-tree platform expert, ArmCpu, chained fixups, native legacy display.",
   "configs/m2468_macos_defconfig leaves CONFIG_XNU_NATIVE_ADRENO and CONFIG_XNU_NATIVE_UFS unset until the GPU and storage areas select their components.",
@@ -34,6 +34,7 @@ findings = [
   "On the Meizu 20 the same-slot boot retry budget (7 attempts) drops the phone to fastboot by itself and fastboot --set-active=b resets it, so a boot image that fails repeatedly does not brick the phone and slot a keeps booting Flyme.",
   "UniXNU's menu finds its configuration on every EFI_SIMPLE_FILE_SYSTEM_PROTOCOL volume (package/UniXNUPkg/Library/UniXNULib/Config.c), so a payload on the rawdump FAT partition is found through the firmware's own UFS, Partition and FAT drivers without UniXNURamDiskDxe.",
   "GopFramebuffer has build_stage embedded and no catalog recipe: a macOS kernel needs a board display builder (UniXNU-sheng's scripts/build-gop-legacy-display-27.py binds the owned GOP backend to IOMobileFramebufferLegacy of the 26C5035r collection) listed under kernel.embedded_components.",
+  "Stage E1 (2026-12-30): the device reports its bootloader as locked; the phone's stock state is Flyme 12.7.0.0A (Android 16) on slot a. All ABL behaviour except the stripped fastboot boot command is still inherited from the Meizu 20.",
   "configs/companion-pins.toml is the single place the CI workflow takes its revisions from; the uefi-m2468 pin moved from 19cd7fe to 0ae400d when the fork re-pinned Device-Binaries (see the firmware area). The record checker requires the owning area's findings or evidence to change with every source change, which the second and third CI pushes of this record did not do and the Device documentation workflow flagged.",
 ]
 completion = [
@@ -58,7 +59,7 @@ evidence = [
 id = "firmware"
 status = "host-verified"
 components = ["DarwinBoot"]
-paths = ["board.toml", "docs/FLASHING.md", "docs/PITFALLS.md"]
+paths = ["board.toml", "docs/FLASHING.md", "docs/PITFALLS.md", "docs/evidence/**"]
 inputs = [
   "Firmware repository uefi-m2468: fork of UniXNU/uefi-sheng at f8cd5789f33614fabee0901fbb512b050efbaa58 with Platforms/Meizu/m2468Pkg and Resources/Configs/m2468.toml; its Binaries submodule (Project-Silicium/Device-Binaries) is pinned to 036ba9f7cfe2d5400e2be3b985512c3fdbbc67e1, the revision of uefi-m2381.",
   "m2468Pkg skeleton from RiverKawa271828/uefi-m2381 Platforms/Meizu/m2381Pkg (KailuaPkg, Binaries/mars vendor DXE drivers, UFS + Partition + FAT, UniXNU and DarwinBoot modules).",
@@ -82,6 +83,10 @@ findings = [
   "Device-Binaries a1501e0c (the uefi-sheng pin inherited by the fork) has no mars/ directory any more: the second CI build stopped at Binaries/mars/QcomPkg/Drivers/EnvDxe/EnvDxe.inf. The fork pins 036ba9f7 (uefi-m2381); all 96 Binaries/mars paths of m2468Pkg exist there (GitHub tree API comparison).",
   "The EDK II build log lists only the source-built modules; the prebuilt Binaries/mars drivers are copied without a log line. After decompressing FVMAIN of the built FD (LZMA GUIDED section ee4e5898), the UI names UFSDxe, EnvDxe, ButtonsDxe, ChipInfo, PmicDxe, PmicGlinkDxe, SPMI, TzDxeLA, the USB stack, UniXNU, UniXNUDxe, UniXNURamDiskDxe, DarwinBoot, DtPlatformDxe, Fat, PartitionDxe, SimpleFbDxe, RamManagerDxe and IortDtDxe are present and the FdtBlob DTB is embedded.",
   "FVMAIN is sized by the build ([FV.FvMain] NumBlocks = 0), so the '99% full' line of the report is by construction; the compressed FVMAIN_COMPACT uses 0x1a9d48 of 0x300000 bytes.",
+  "Stage E1 (2026-12-30, fastboot getvar all / oem device-info / adb getprop): the bootloader is locked (lock_state locked, unlocked no, secure yes, Device critical unlocked false, Verity mode true; ro.boot.flash.locked 1, verifiedbootstate green). No official unlock exists for the Meizu 21 Note; the third-party routes are an EDL frp edit followed by fastboot flashing unlock, or paid services. The owner decided not to unlock for now, so no image can be flashed.",
+  "Stage E1: boot_a and boot_b are 96 MiB (0x6000000) each, rawdump is 256 MiB (0x10000000, the mainline Linux port used only half), recovery_a/b 100 MiB each, userdata 499 GB f2fs encrypted, max-download-size 768 MiB, battery-voltage 4352 mV, Flyme 12.7.0.0A on Android 16.",
+  "Stage E1: current-slot a (successful, bootable); slot b is flagged slot-unbootable yes while slot-successful is yes, retry-count 6 on both. Whether fastboot --set-active=b clears the flag and whether the ABL boots slot b is the first thing to check once the bootloader is unlocked; if the flag stays, the procedure returns to slot a without rebooting.",
+  "Stage E3 (2026-12-30): fastboot boot boot.img downloads OKAY and fails with 'unknown command' — CmdBoot is stripped on this ABL, as on the Meizu 20. This is now measured on the device, not inherited.",
 ]
 completion = [
   "Host: Build/m2468Pkg/DEBUG_CLANGPDB/FV/SILICIUM_UEFI.fd is exactly 0x300000 bytes and contains UniXNU, UniXNUDxe, DarwinBoot, UFSDxe, PartitionDxe and Fat. (Done, CI run 52681280841.)",
@@ -92,16 +97,20 @@ limits = [
   "The Advanced Logger QR export (AdvancedLogDxe) is not integrated yet; the firmware log is the on-screen debug text of FrameBufferSerialPortLib until then.",
   "uefi-watchdog stays off: the Meizu firmware boots with the Gunyah watchdog disabled (disable_gunyah_watchdog = true) and has no ShengBootGuard.",
   "Nothing of this firmware has run on a device: SEC, memory map, the splash framebuffer and the UFS path to rawdump are unverified until stage E4.",
+  "Flashing is blocked until the bootloader is unlocked; the unlock is a decision of the owner (data wipe, third-party tools).",
 ]
 next_action = [
-  "Record fastboot getvar all (slot, partition sizes) and attempt fastboot boot (stage E1/E3).",
-  "Flash boot.img to boot_b with the owner's confirmation and photograph the first screen (stage E4).",
+  "Wait for the owner's unlock decision; after an unlock confirm fastboot getvar unlocked = yes and repeat stage E1.",
+  "Flash boot.img to boot_b with the owner's confirmation and photograph the first screen (stage E4); check slot-unbootable:b after set-active=b.",
 ]
 evidence = [
   { kind = "source", reference = "https://github.com/RiverKawa271828/uefi-m2381/blob/main/Platforms/Meizu/m2381Pkg/m2381.dsc", result = "Meizu 20 board package with UniXNU, UniXNUDxe and DarwinBoot in the DSC; KailuaPkg include; FD base 0xA7100000." },
   { kind = "source", reference = "https://github.com/leluo123/m2468-uefi/blob/main/Resources/Configs/m2468.toml", result = "Meizu 21 Note boot shim and boot image parameters: header v4, gzip, append_dtb false, Gunyah watchdog disabled." },
   { kind = "source", reference = "https://github.com/UniXNU/uefi-sheng/blob/sheng/Platforms/Xiaomi/shengPkg/PORTING.md", result = "How the reference firmware integrates UniXNU, DarwinBoot and the payload filesystem; SEC selects SP_ELx; the GIC spurious patch." },
   { kind = "host", reference = "https://github.com/CathyOnMoon/Meizu21Note2MacOS/actions/runs/52681280841", command = "scripts/make-images.sh --uefi uefi-m2468 --skip-extract (workflow images, tier firmware: unixnu defconfig, unixnu build firmware, unixnu bootimg --ramdisk Resources/ramdisk)", revision = "d4d83557559c807dae89da0a6f926a812f77415c", result = "Firmware uefi-m2468 0ae400d8060004a2bf875a408928fbbd63ddaf9c (Binaries 036ba9f7): SILICIUM_UEFI.fd 3145728 bytes, 173 source modules built, FVMAIN 0x9b2008 bytes with the vendor drivers and the DTB; boot.img 1286144 bytes (header v4, kernel 1273283 bytes gzip(BootShim 336 + FD), ramdisk 5 bytes 'dummy'), sha256 9f969f49dbdf70ac3b7f31e94b9692bacbc2e877eea32ae040ddaeb656a226e6." },
+  { kind = "device", reference = "docs/evidence/e1-fastboot-getvar-2026-12-30.txt", command = "fastboot getvar all; fastboot oem device-info (phone in fastboot via volume down + power, slot a, Flyme 12.7.0.0A)", revision = "fc1f4df3ac2d36c3b46c174f261968ff6f78446d", result = "Bootloader locked (lock_state locked, unlocked no, secure yes, critical unlocked false, verity true); boot_a/boot_b 0x6000000, rawdump 0x10000000, recovery_a/b 0x6400000; current-slot a; slot b unbootable yes, successful yes, retry-count 6; battery-voltage 4352; product kalama; kernel uefi. serialno, chipid and socid redacted before committing." },
+  { kind = "device", reference = "docs/evidence/e3-fastboot-boot-2026-12-30.txt", command = "fastboot boot boot.img (image of run 52681280841)", revision = "fc1f4df3ac2d36c3b46c174f261968ff6f78446d", result = "Sending boot.img OKAY, Booting FAILED (remote: 'unknown command'); the phone stayed in fastboot and was rebooted to Flyme afterwards. CmdBoot is not available on this ABL." },
+  { kind = "device", reference = "docs/evidence/e1-adb-getprop-2026-12-30.txt", command = "adb shell getprop ro.boot.flash.locked (and related properties)", revision = "fc1f4df3ac2d36c3b46c174f261968ff6f78446d", result = "ro.boot.flash.locked 1, verifiedbootstate green, vbmeta.device_state locked, veritymode enforcing, ro.crypto.state encrypted; Flyme 12.7.0.0A, Android 16 (SDK 36), slot _a." },
 ]
 
 [[area]]
@@ -401,7 +410,7 @@ evidence = []
 id = "packaging"
 status = "host-verified"
 components = ["XnuPrelink"]
-paths = ["scripts/package.sh", "scripts/make-images.sh", ".github/workflows/package.yml", "patches/**", "configs/companion-pins.toml", "board.toml"]
+paths = ["scripts/package.sh", "scripts/make-images.sh", ".github/workflows/package.yml", "patches/**", "configs/companion-pins.toml", "board.toml", "docs/evidence/**"]
 inputs = [
   "IPSW UniversalMac_27.3_26C5035r_Restore.ipsw: kernelcache (sha256 d1003b51...), device tree and the static, system and application trust caches.",
   "XnuPrelink kits/XnuPrelink/emit_prelink.py with the profile's roots and early_security_init; no board root list.",
@@ -409,7 +418,7 @@ inputs = [
   "Boot partition and rawdump sizes from stage E1; rawdump is 128 MiB on this phone (leluo123, sda22), so the payload volume is made at 128 MiB.",
 ]
 configuration = [
-  "board.toml [payload]: volume M2468ESP, size_mib 128, loader firmware, panic_screen, the bring-up kernel arguments with autoreset=180.",
+  "board.toml [payload]: volume M2468ESP, size_mib 256 (rawdump measured 0x10000000 in stage E1), loader firmware, panic_screen, the bring-up kernel arguments with autoreset=180.",
   "board.toml [payload.runtime]: target macos27, build 26C5035r, data_seed_tool scripts/make-macos-data-seed.py, data_gib 32, skip_setup true, boot_shims true.",
   "board.toml [payload.adt]: chip_id 6050, owned_memory_size 0x180000000, unique_chip_id required.",
   "board.toml [bootimg.image]: header v4, gzip kernel, append_dtb false, embed_ramdisk_in_kernel false; the ramdisk field carries the firmware checkout's 5-byte placeholder (Resources/ramdisk), the shape the Meizu 20 port flashes.",
@@ -426,6 +435,7 @@ findings = [
   "unixnu defconfig takes the defconfig file name (m2468_macos_defconfig), not the stem: the first CI run stopped at 'm2468_macos not found'. make-images.sh reads the name from board.toml [kernel] defconfig and keeps the stem for the output directory (out/m2468/<os>/m2468_macos).",
   "The firmware tier produces boot.img (1286144 bytes), SILICIUM_UEFI.fd (3145728 bytes), boot.json and SHA256SUMS; artifacts images-firmware (3 days) and logs-firmware (7 days). The firmware image carries no device identity: the platform seed is used by the payload step only.",
   "unixnu build firmware fetches the edk2 reference (microsoft/mu_basecore cfb93724) itself and initializes the submodules board.toml [firmware] lists; no unixnu fetch step is needed for the firmware tier.",
+  "Stage E1: rawdump is 256 MiB, not the 128 MiB the mainline Linux port uses; board.toml [payload] size_mib is 256 accordingly. boot_b (96 MiB) holds the 1,286,144-byte boot.img many times over.",
 ]
 completion = [
   "Firmware tier: boot.img and the FD are produced and verified by the unixnu bootimg round-trip (gzip, shim, FD, ramdisk bytes). (Done, CI run 52681280841.)",
@@ -441,6 +451,7 @@ next_action = [
 ]
 evidence = [
   { kind = "host", reference = "https://github.com/CathyOnMoon/Meizu21Note2MacOS/actions/runs/52681280841", command = "scripts/make-images.sh --uefi uefi-m2468 --skip-extract (workflow images, tier firmware, macos-26 runner)", revision = "d4d83557559c807dae89da0a6f926a812f77415c", result = "images-firmware: boot.img 1286144 bytes sha256 9f969f49dbdf70ac3b7f31e94b9692bacbc2e877eea32ae040ddaeb656a226e6, SILICIUM_UEFI.fd 3145728 bytes sha256 80c2d8703d423f617746efafcb5031f5693b00fac4c0e17af740cb77d733f041, boot.json (header_version 4, ramdisk_bytes 5, shim_bytes 336, hardware_tested false); SHA256SUMS verified after download. Runs 52676521071 (defconfig name) and 52679449541 (Device-Binaries pin) failed before." },
+  { kind = "device", reference = "docs/evidence/e1-fastboot-getvar-2026-12-30.txt", command = "fastboot getvar all (partition sizes for the two images)", revision = "fc1f4df3ac2d36c3b46c174f261968ff6f78446d", result = "partition-size:boot_b 0x6000000 (96 MiB) >= boot.img 1286144 bytes; partition-size:rawdump 0x10000000 (256 MiB) = payload volume size; max-download-size 805306368. Nothing was written." },
 ]
 
 [[area]]

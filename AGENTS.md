@@ -72,3 +72,7 @@ of the Meizu 21 Note (m2468) macOS 27.3 port. The firmware platform lives in `ue
   destroyed and the menu loses the whole configuration (Meizu 20 finding).
 - Do not flash with the battery below 50 %, and do not trust a flash's "OKAY" as proof: read the
   image back or verify the size and hash before rebooting.
+- Do not run any `fastboot flash`, `fastboot --set-active` or `fastboot erase` while
+  `fastboot getvar unlocked` does not answer `yes` (it answered `no` on 2026-12-30). The Meizu 21
+  Note has no official bootloader unlock; the unlock is the owner's decision and is never
+  started by an agent.

@@ -6,10 +6,11 @@
 
 | # | 坑 | 出处 |
 |---|---|---|
-| 1 | **`fastboot boot` 不可用**：魅族 ABL 裁掉了 CmdBoot，测试镜像只能刷进分区。 | RiverKawa271828 魅族 20 UEFI/UniXNU 移植（真机验证） |
+| 1 | **`fastboot boot` 不可用**：魅族 ABL 裁掉了 CmdBoot，测试镜像只能刷进分区。**本机 E3 实测**：下载 OKAY，`Booting` 返回 `unknown command`。 | RiverKawa271828 魅族 20 移植；本机 `docs/evidence/e3-fastboot-boot-2026-12-30.txt` |
 | 2 | **ABL 完全忽略 boot 镜像的 ramdisk**，解压后的内核上限约 83.5 MiB（gunzip 窗口 [0x80080000, 0x85580000)）。载荷不能塞进 boot.img，只能放单独的 ESP 分区由 UEFI 读。 | 同上 |
 | 3 | **ABL 自己传设备树**（用 vendor_boot 里的 DTB 做 BoardDtMatch）；boot 镜像里追加 DTB 会不过校验。`append_dtb = false`。 | 同上；leluo123 |
 | 4 | **同槽位连续失败 7 次，ABL 自动掉回 fastboot**；`fastboot --set-active=b` 重置计数。这是「保留 Flyme」的保险：槽 b 的镜像坏了，手机自己回 fastboot，槽 a 的 Flyme 照常。 | 同上（r55d，实测 retry-count 7） |
+| 4a | **本机 E1 实测：槽 b 带着不可启动标记**（`slot-unbootable:b:yes`，同时 `slot-successful:b:yes`，retry-count 6）。`--set-active=b` 在这台机器上会不会清掉标记、ABL 会不会真的启动槽 b：未验证，解锁后第一个要试的事。leluo123 的「slot b 不可靠」大概率就是这个。 | 本机 `fastboot getvar all`（`docs/evidence/`） |
 | 5 | leluo123 记录「**slot b 不可靠**，刷完必须 `--set-active=a`」；魅族 20/21 的移植则一直用 boot_b 成功。21 Note 的槽 b 只能真机验证。 | leluo123/m2468-uefi README |
 | 6 | 固件 **`ENABLE_SECUREBOOT=0`**：=1 时 LoadImage 会拒签。 | 魅族 20 UniXNU 移植 |
 | 7 | `disable_gunyah_watchdog = true` 必须设，否则重载内核几秒后被看门狗打断。 | leluo123 |
@@ -43,3 +44,6 @@
 | 25 | UniXNU 菜单找配置的顺序：先自己所在的卷，再遍历所有 SimpleFileSystem 卷——这就是 rawdump 上的 FAT 能被发现的原理（`package/UniXNUPkg/Library/UniXNULib/Config.c`）。 | 无需 `UniXNURamDiskDxe` 也能起，但按官方要求保留它 |
 | 26 | 上游 DarwinBoot 不解压内核成员：魅族 20 移植的 `kernel_compression = "lzma"` 是他们自己改的，本仓库的 kernel.macho 必须原样放进 128 MiB 的 ESP。 | 内核太大时要另想办法 |
 | 27 | GitHub 未登录 API 配额 60 次/小时，搜索接口在本网络下几乎必失败；`/search/*` 结果不可信。 | 用 `raw.githubusercontent.com`、HTML 页面和本地克隆 |
+| 28 | **本机 E1 实测：引导程序是锁的**（`unlocked:no`、`lock_state:locked`、`secure:yes`、`Device critical unlocked: false`；Android 侧 `ro.boot.flash.locked=1`、`verifiedbootstate green`）。锁定状态下 `fastboot flash` 一律被拒。**魅族 21 Note 没有官方解锁**：第三方途径只有两类——(a) 9008/EDL 用 QPST 读 `frp` 分区、把 `frp` 标志后的 `01` 改 `00` 刷回，再 `fastboot flashing unlock`（ODM 类机型，清空数据）；(b) 付费商家代解（meizubl.com 之类，约 ≤150 元）。风险：引导文件来源、EDL 误操作、封机、失保。机主 2026-12-30 决定**暂不解锁**。 | 本机 E1；[ROM基地教程](https://m.romjd.com/jiaocheng/content/27916)、[2026 全品牌 BL 解锁状态汇总](https://github.com/AdaUnlocked/2026-All-Brands-Bootloader-Unlock-Status) |
+| 29 | **`rawdump` 实际 256 MiB**（0x10000000），不是 leluo123 写的 128 MB——他只用了前一半。载荷卷按 256 MiB 做（`board.toml [payload] size_mib = 256`）。`boot_a/b` 各 96 MiB、`recovery_a/b` 各 100 MiB，和魅族 20 一致。 | 本机 E1 `fastboot getvar all` |
+| 30 | `adb` 一连上电脑，`adb devices` 就会把序列号打到终端；抓日志、写证据前先把 `serialno` / `chipid` / `socid` 行脱敏，原始文件只留在本机 `~/Projects/m2468/evidence/`，仓库里只放脱敏副本。 | 本机 E1 |

@@ -3,7 +3,7 @@
 > **Meizu 21 Note（m2468，M468Q，骁龙 8 Gen 2 / SM8550）原生运行 macOS 27.3 的 UniXNU 移植。**
 > 目标：能登录 Apple 账户、使用 App Store 的桌面 macOS；Flyme 原样保留在槽位 a，双系统共存。
 >
-> **Current status: stage 1 — the firmware-only boot image builds in CI ([run 52681280841](https://github.com/CathyOnMoon/Meizu21Note2MacOS/actions/runs/52681280841)); nothing has run on the device yet.**
+> **Current status: stage E — the firmware-only boot image builds in CI ([run 52681280841](https://github.com/CathyOnMoon/Meizu21Note2MacOS/actions/runs/52681280841)). The device was measured on 2026-12-30 (E1): boot_b 96 MiB, rawdump 256 MiB, `fastboot boot` stripped — and the **bootloader is locked**, with no official unlock for this model, so nothing can be flashed yet. See [docs/STATE.md](docs/STATE.md).**
 > Nothing on this phone has been written to. See [docs/STATE.md](docs/STATE.md)（中文）/ [State](docs/STATE.md).
 
 这是 **UniXNU** 生态里的一个「格式 2」设备仓库：`board.toml` 描述板子，UniXNU 的构建驱动
@@ -17,7 +17,7 @@ XNU 内核和启动镜像。固件在配套仓库 `uefi-m2468`（本仓库所有
 
 ## 为什么是「两段式」启动
 
-魅族的 ABL（Android 引导程序）有几条硬约束（魅族 20 上逆向并实测，21 Note 预期一致，待验证）：
+魅族的 ABL（Android 引导程序）有几条硬约束（魅族 20 上逆向并实测；21 Note 上已实测的是第 1 条，其余待验证）：
 
 - `fastboot boot` 被裁掉，测试镜像**只能刷进分区**；
 - ABL 完全忽略 boot 镜像里的 ramdisk，解压后的内核上限约 83.5 MiB；
