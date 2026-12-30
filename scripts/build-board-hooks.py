@@ -69,7 +69,8 @@ check_object(obj.read_bytes(), 'BoardHooks.o')
 archive = OUT / 'libBoardHooks.a'
 archive.unlink(missing_ok=True)
 subprocess.run(['xcrun', 'ar', 'rcs', str(archive), str(obj)], check=True)
-symbols = {line.split()[-1] for line in subprocess.check_output(['xcrun', 'nm', str(archive)], text=True).splitlines()
+# nm prints the C names with the Mach-O leading underscore.
+symbols = {line.split()[-1].lstrip('_') for line in subprocess.check_output(['xcrun', 'nm', str(archive)], text=True).splitlines()
            if line.strip()}
 missing = [name for name in HOOKS if name not in symbols]
 if missing:
