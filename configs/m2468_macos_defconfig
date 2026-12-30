@@ -14,6 +14,14 @@ CONFIG_XNU_ARMVIRT_PLATFORM=n
 CONFIG_XNU_ARM_DT_PLATFORM=y
 CONFIG_XNU_ARMCPU=y
 CONFIG_XNU_KERNEL_CHAINED_FIXUPS=y
-# The IOKit side of the GOP framebuffer path; the display archive itself is embedded by the
-# board display builder (kernel.embedded_components) once the panel path is brought up.
-CONFIG_XNU_NATIVE_LEGACY_DISPLAY=y
+# The ordered archive recipes of [kernel] archives (corecrypto, ArmDTPlatform, ArmCpu, libpthread,
+# AppleKeyStoreState, SoftwareAES); without this switch unixnu build kernel skips them all.
+CONFIG_XNU_BUILD_ARCHIVES=y
+# The IOKit side of the GOP framebuffer path. Stage 2 (kernel entry) builds without it: the display
+# archive is hand-built by a board display builder (UniXNU-sheng scripts/build-gop-legacy-display-27.py
+# plus the 26C5035r fixtures) that this board has not ported yet, and the link gate force-loads that
+# archive. Turned back on with the display area (stage 3).
+CONFIG_XNU_NATIVE_LEGACY_DISPLAY=n
+# Placeholder for the Data volume UUID of a first installation: unixnu rewrites this line with the
+# UUID of the Data seed it creates (--init-data) and requires exactly one such line (CI run 52767163404).
+CONFIG_XNU_OWNER_DATA_VOLUME_UUID="00000000-0000-0000-0000-000000000000"

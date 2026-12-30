@@ -73,7 +73,7 @@
 2. **菜单按键输入**：`[Bds] Connect ConIn failed – Not Found!!!`，音量键现在不能选菜单项。前提是固件自己把 SPMI arbiter 配好（之后 `PmicDxeLa`、`ButtonsDxe` 才能回来），或者走 OTG 键盘（`UsbKbDxe` 在固件里）。
 3. **ABL 的另两条仍是魅族 20 结论**：83.5 MiB gunzip 上限、retry-count 归零自动回 fastboot（本机只测到 7 → 5 / 7 → 6）。
 4. **UEFI 内存图**：沿用魅族 20；21 Note 运行时设备树里没有 ADSP MHI / Global Sync / TZ Stat 三块 no-map 区，待核对。
-5. **内核档**：第一次编译检查进行中（run 52761255242，公开默认种子 `00000001`，只编不刷）。真正的镜像要用 secret 种子重跑一轮。
+5. **内核档**：前两次执行（run 52763917289、52767163404）分别停在配置缺项 `trust_components` 和 `CONFIG_XNU_OWNER_DATA_VOLUME_UUID`，都还没到编译内核；两处已补（`3e59a61`、本次），并加上 `CONFIG_XNU_BUILD_ARCHIVES=y`，阶段 2 先关显示（`CONFIG_XNU_NATIVE_LEGACY_DISPLAY=n`，显示归档要等阶段 3 的板级显示构建脚本）。第三次派发中。
 6. **触摸**：主线 Linux 移植里不通（硬件级）。macOS 下大概率靠按键 / USB。
 7. **持久存储**：macOS 根卷放哪里未解（`RISK.md` 第 1 条）。
 

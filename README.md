@@ -80,7 +80,7 @@ scripts/make-images.sh --uefi ../uefi-m2468 --kernel --init-data   # + esp.img +
 |---|---|---|
 | 0 | 仓库、固件板级包、CI | ✅ 固件档 CI 三轮通过 |
 | 1 | 固件点亮屏幕：UEFI 文字 / UniXNU 菜单 | ✅ 启动 3（2026-12-30）：UEFI 跑完全部驱动和 BDS，**UniXNU 菜单显示在屏幕上**。内置配置 + `no boot entry found`（rawdump 上还没有载荷）；按键输入暂未接通，菜单靠倒计时进默认项 |
-| 2 | DarwinBoot → XNU 内核入口（自动复位验证） | ⏳ 下一步：内核档 CI（先设仓库 secret `UNIXNU_UNIQUE_CHIP_ID`）+ `rawdump` 载荷 |
+| 2 | DarwinBoot → XNU 内核入口（自动复位验证） | 🔶 内核档 CI 调试中：IPSW、Data 种子、补丁都已走通，前两次停在两处配置缺项（已补）；内核编译本身还没跑过 |
 | 3 | 显示（复用 bootloader 帧缓冲）、触控（Goodix Berlin） | ⏳ |
 | 4 | GPU（Adreno 740 + NativeMetal）、Wi-Fi/蓝牙、音频、电源 | ⏳ |
 | 5 | 持久化根卷（分区方案待定）、Apple 账户 / App Store | ⏳ |
