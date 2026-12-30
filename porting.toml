@@ -495,6 +495,7 @@ procedure = [
 findings = [
   "Every test image carries autoreset so a stalled boot returns to fastboot by itself; a boot that does not return is recovered by holding power.",
   "The firmware has no timeout of its own: boot 1 (2026-12-30) stayed on its crash screen until the owner held power, about nine minutes after the reboot. A firmware test is ended by hand; the rule is about three minutes, supervised.",
+  "scripts/check-images.py verifies SHA256SUMS, parses the boot image, decompresses FVMAIN of the FD and lists every module by UI name together with the DXE apriori order, so a change to DXE.inc / APRIORI.inc is confirmed in the artifact before it is flashed. On the boot-1 image: 110 modules; the apriori list places PmicDxe before DiskIoDxe, PartitionDxe, Fat, UFSDxe and BdsDxe, which is why nothing after it ran.",
   "The on-screen debug text is enough to localise a firmware crash: the exception dump of boot 1 names the module and offset of every frame (SPMI.dll+0x3840 from PmicDxe.dll+0xD044 from DxeCore.dll) and the image file lines, so a photo of the panel is the firmware log until AdvancedLogDxe exists.",
 ]
 completion = [
@@ -504,6 +505,7 @@ limits = [
   "The firmware log exists only as a photo of the panel (boot 1: a 1080x1919 JPEG of a chat-app copy, cropped to the screen); the register block is partly illegible at that resolution.",
 ]
 next_action = [
+  "Before every flash: python3 scripts/check-images.py <artifact dir> --absent <UI names that must be gone> --present <UI names that must stay> and keep its JSON next to the artifact.",
   "Boot 2: photograph the last screen again, transcribe the crash or the menu into docs/evidence/ and this area, and note the image revision and the slot state before and after.",
 ]
 evidence = [

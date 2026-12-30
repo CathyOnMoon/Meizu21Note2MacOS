@@ -52,6 +52,8 @@ of the Meizu 21 Note (m2468) macOS 27.3 port. The firmware platform lives in `ue
   from the UniXNU checkout, after every change to `porting.toml`, `board.toml` or an owned path.
 - Build images with `scripts/make-images.sh` (see `README.md`); build in CI unless a local
   build is needed to diagnose.
+- Check a downloaded artifact before proposing it for a flash: `python3 scripts/check-images.py <dir> --absent <UI
+  names> --present <UI names>` verifies SHA256SUMS and lists the modules and the DXE apriori order of the FD.
 - Each boot gets `evidence/<boot-id>/`: photos, the exported firmware log, the image and source
   revisions, the kernel arguments, the result. Then update the matching area of `porting.toml`
   and `docs/STATE.md`.
