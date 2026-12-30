@@ -144,7 +144,9 @@ limits = [
 next_action = [
   "Boot the bring-up kernel and record the first checkpoint reached.",
 ]
-evidence = []
+evidence = [
+  { kind = "device", reference = "docs/evidence/e1-fastboot-getvar-2026-12-30.txt", command = "fastboot getvar all (stage E1, phone in fastboot, slot a)", revision = "fc1f4df3ac2d36c3b46c174f261968ff6f78446d", result = "product kalama (SM8550), hw-revision 20000, kernel uefi; slot-count 2. No CPU-specific measurement yet; board.toml changed only in [payload] size_mib." },
+]
 
 [[area]]
 id = "memory"
@@ -179,6 +181,7 @@ next_action = [
 ]
 evidence = [
   { kind = "source", reference = "https://github.com/leluo123/m2468-mainline/blob/main/kernel/dts/sm8550-meizu-21note73.dts", result = "Memory banks and reserved-memory of the bootloader-filled runtime tree of m2468." },
+  { kind = "device", reference = "docs/evidence/e1-fastboot-getvar-2026-12-30.txt", command = "fastboot getvar all (stage E1, phone in fastboot, slot a)", revision = "fc1f4df3ac2d36c3b46c174f261968ff6f78446d", result = "userdata 0x7409593000 (499 GB, f2fs, encrypted), super 0x200000000, storage SM_ UFS. No memory-map measurement yet; board.toml changed only in [payload] size_mib." },
 ]
 
 [[area]]
@@ -212,7 +215,9 @@ limits = [
 next_action = [
   "Collect the partition table and evaluate the dual-system partition procedure for m2468.",
 ]
-evidence = []
+evidence = [
+  { kind = "device", reference = "docs/evidence/e1-fastboot-getvar-2026-12-30.txt", command = "fastboot getvar all (stage E1, phone in fastboot, slot a)", revision = "fc1f4df3ac2d36c3b46c174f261968ff6f78446d", result = "rawdump 0x10000000 (256 MiB): the payload volume is 256 MiB, twice what the mainline Linux port used; boot_a/boot_b 0x6000000; recovery_a/b 0x6400000; userdata 0x7409593000 f2fs; metadata 0x4000000; max-download-size 805306368." },
+]
 
 [[area]]
 id = "display"
@@ -247,6 +252,7 @@ next_action = [
 ]
 evidence = [
   { kind = "source", reference = "https://github.com/UniXNU/UniXNU-sheng/blob/main/scripts/build-gop-legacy-display-27.py", result = "Reference builder for the macOS legacy display class (arm64e, 24A446 and 26C5035r fixtures)." },
+  { kind = "device", reference = "docs/evidence/e1-fastboot-getvar-2026-12-30.txt", command = "fastboot getvar all (stage E1, phone in fastboot, slot a)", revision = "fc1f4df3ac2d36c3b46c174f261968ff6f78446d", result = "stock display partition 0x6400000 (not used by this port). No display measurement in E1; board.toml changed only in [payload] size_mib." },
 ]
 
 [[area]]
@@ -279,7 +285,9 @@ limits = [
 next_action = [
   "Check whether the volume keys move the UniXNU menu.",
 ]
-evidence = []
+evidence = [
+  { kind = "device", reference = "docs/evidence/e1-fastboot-getvar-2026-12-30.txt", command = "fastboot getvar all (stage E1, phone in fastboot, slot a)", revision = "fc1f4df3ac2d36c3b46c174f261968ff6f78446d", result = "fastboot-reason key: volume down + power enters the bootloader. No input measurement yet; board.toml changed only in [payload] size_mib." },
+]
 
 [[area]]
 id = "gpu"
@@ -311,7 +319,9 @@ limits = [
 next_action = [
   "Read the sheng GPU recipes and the Adreno740 component page, then collect this board's firmware inputs.",
 ]
-evidence = []
+evidence = [
+  { kind = "device", reference = "docs/evidence/e1-fastboot-getvar-2026-12-30.txt", command = "fastboot getvar all (stage E1, phone in fastboot, slot a)", revision = "fc1f4df3ac2d36c3b46c174f261968ff6f78446d", result = "No GPU measurement yet (product kalama). board.toml changed only in [payload] size_mib." },
+]
 
 [[area]]
 id = "network"
@@ -342,7 +352,9 @@ limits = [
 next_action = [
   "Export the wlan and bluetooth nodes once the Wi-Fi component is selected.",
 ]
-evidence = []
+evidence = [
+  { kind = "device", reference = "docs/evidence/e1-fastboot-getvar-2026-12-30.txt", command = "fastboot getvar all (stage E1, phone in fastboot, slot a)", revision = "fc1f4df3ac2d36c3b46c174f261968ff6f78446d", result = "Stock modem_a/b 0x14000000, modemst1/2 0x300000, fsg 0x300000, fsc 0x20000, bluetooth_a/b 0x600000 are present and stay untouched (red line). No network measurement yet; board.toml changed only in [payload] size_mib." },
+]
 
 [[area]]
 id = "audio"
@@ -372,7 +384,9 @@ limits = [
 next_action = [
   "Collect the ADSP firmware and codec inputs after display and GPU.",
 ]
-evidence = []
+evidence = [
+  { kind = "device", reference = "docs/evidence/e1-fastboot-getvar-2026-12-30.txt", command = "fastboot getvar all (stage E1, phone in fastboot, slot a)", revision = "fc1f4df3ac2d36c3b46c174f261968ff6f78446d", result = "No audio measurement yet; board.toml changed only in [payload] size_mib." },
+]
 
 [[area]]
 id = "power"
@@ -404,7 +418,9 @@ limits = [
 next_action = [
   "Record the firmware's charger and battery initialization in the first boot log.",
 ]
-evidence = []
+evidence = [
+  { kind = "device", reference = "docs/evidence/e1-fastboot-getvar-2026-12-30.txt", command = "fastboot getvar all (stage E1, phone in fastboot, slot a)", revision = "fc1f4df3ac2d36c3b46c174f261968ff6f78446d", result = "battery-voltage 4352 mV with battery-soc-ok yes, off-mode-charge 1, charger-screen-enabled 1 at E1; PMIC configuration untouched. board.toml changed only in [payload] size_mib." },
+]
 
 [[area]]
 id = "packaging"
@@ -482,4 +498,6 @@ limits = [
 next_action = [
   "Record the device inventory at stage E1.",
 ]
-evidence = []
+evidence = [
+  { kind = "device", reference = "docs/evidence/e1-fastboot-getvar-2026-12-30.txt", command = "fastboot getvar all (stage E1, phone in fastboot, slot a)", revision = "fc1f4df3ac2d36c3b46c174f261968ff6f78446d", result = "Stage E1/E3 outputs are committed with serialno, chipid and socid redacted (docs/evidence/); the raw files stay on the owner's machine. adb devices prints the serial number, so command output is masked before it is logged." },
+]
