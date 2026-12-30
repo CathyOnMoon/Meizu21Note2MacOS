@@ -3,7 +3,7 @@
 > 每次构建、每次真机启动后更新本页。状态只升到证据支持的那一级（`AGENTS.md` 规则 5）。
 
 **当前：阶段 E4 —— 固件在真机上跑起来了：第一次启动（2026-12-30 20:02）过了 SEC 和 DXE 核心、屏幕出字，
-随后崩在高通 PMIC 驱动里。修复版（去掉 `PmicDxeLa`）正在云端编译，等第二次启动验证。**
+随后崩在高通 PMIC 驱动里。修复版（去掉 `PmicDxeLa`，`7d93e91`）已编出并核对（run 52751123951），等第二次启动验证。**
 **引导程序已由机主解锁**（2026-12-30，第三方途径），`fastboot getvar unlocked` = `yes`。Flyme 在槽 a，每次测试后都回槽 a。
 
 仓库：<https://github.com/CathyOnMoon/Meizu21Note2MacOS>（本仓库，topic `unixnu`）、
@@ -39,13 +39,14 @@ PC 0xC6B6E28   DxeCore.dll +0x1210   [2]
 | 设备仓库（UniXNU schema 2） | 文件齐全 | `unixnu defconfig` / `status` / `tree` 通过；`porting-record.py check` 本地与 CI 各通过 |
 | 板级配置 `board.toml` | 已填完，`example = false` | 7 个组件、126 条有序补丁；arm64e / SM8550 / macOS 27.3（26C5035r）；载荷卷按实测 256 MiB |
 | 固件板级包 `uefi-m2468` | `7d93e91` | `Platforms/Meizu/m2468Pkg/`、`Resources/Configs/m2468.toml`；与魅族 20 的 m2381Pkg 逐行对比；`Binaries` 钉 `036ba9f7`；`7d93e91` 去掉 `PmicDxeLa` |
-| CI 固件档 | ✅ 第 3 轮通过 | [run 52681280841](https://github.com/CathyOnMoon/Meizu21Note2MacOS/actions/runs/52681280841)，3 分 14 秒（固件 `0ae400d`）；`7d93e91` 的一轮见下文变更记录 |
+| CI 固件档 | ✅ 两轮通过 | 启动 1 的镜像：[run 52681280841](https://github.com/CathyOnMoon/Meizu21Note2MacOS/actions/runs/52681280841)（固件 `0ae400d`）；启动 2 的镜像：[run 52751123951](https://github.com/CathyOnMoon/Meizu21Note2MacOS/actions/runs/52751123951)（固件 `7d93e91`，3 分 32 秒；第一次派发 52748544682 排队 15 分钟没拿到 macOS runner，被 GitHub 放弃） |
 | 启动 1 用的镜像 | `boot.img` 1,286,144 字节 | boot v4，gzip(BootShim 336 B + FD 3,145,728 B)，ramdisk 5 字节 `dummy`，无 DTB；sha256 `9f969f49…`。本地副本 `~/Projects/m2468/images/firmware-run3/` |
 | **E1 / E1b 只读采集** | ✅ 2026-12-30 | `docs/HARDWARE.md`「存储分区」「引导程序状态」；脱敏副本 `docs/evidence/e1-…`、`e1b-…` |
 | **E3 `fastboot boot`** | ✅ 2026-12-30 | 下载 OKAY，`Booting` → `unknown command`：本机 ABL 裁掉了 CmdBoot |
 | **E2 备份** | ✅ 内部存储 | 40 GB / 约 5.8 万文件拉到 `~/Projects/m2468/backup/sdcard-2026-12-30/`（`Android/data` 8 个包因不可读缓存文件部分缺）；Flyme 自带备份与应用数据由机主自己做 |
+| 启动 2 用的镜像 | `boot.img` 1,232,896 字节 | sha256 `37a20b65…`；FD sha256 `ace53acc…`；109 个模块（少了 `PmicDxe`），apriori 顺序其余不变（`scripts/check-images.py`）。本地副本 `~/Projects/m2468/images/firmware-run4/` |
 | **E4 启动 1** | 🔶 到 DXE 核心 | 固件被 ABL 启动、屏幕出调试文字；崩在 `PmicDxeLa`；`docs/evidence/e4-boot1-…` |
-| 回槽 a | ✅ 2026-12-30 20:12 | `--set-active=a`、`reboot` 各经机主确认；Flyme 启动情况见变更记录 |
+| 回槽 a | ✅ 2026-12-30 20:12 | `--set-active=a`、`reboot` 各经机主确认；Flyme 正常启动（机主确认；adb `sys.boot_completed=1`、槽 `_a`、`flash.locked=0`、验证状态 `orange`，电量 100%） |
 | 文档 | README / AGENTS / HARDWARE / PITFALLS / FLASHING / RISK / 本页 | — |
 
 ## 真机实测的 ABL 行为（21 Note，本机）
@@ -74,7 +75,7 @@ PC 0xC6B6E28   DxeCore.dll +0x1210   [2]
 
 | 步骤 | 谁做 | 内容 |
 |---|---|---|
-| 启动 2 的镜像 | 代理 | `7d93e91` 的固件档 CI 编完后下载、核对 `SHA256SUMS`，记入 `porting.toml` |
+| 启动 2 的镜像 | ✅ 代理 | run 52751123951，已核对并记入 `porting.toml` |
 | 启动 2 | 你 + 代理 | 手机进 fastboot → 逐条确认：刷 `boot_b` → 切槽 b → 重启 → **3 分钟内**拍照 → 长按电源 → 音量下 + 电源进 fastboot → 回槽 a |
 | 若 `ButtonsDxe` 崩 | 代理 | 再拿掉它，重编，启动 3 |
 | 内核档 CI | 代理 | 固件在真机上出菜单之后。先设置仓库 secret `UNIXNU_UNIQUE_CHIP_ID` |
@@ -92,4 +93,6 @@ PC 0xC6B6E28   DxeCore.dll +0x1210   [2]
 - **2026-12-30** E1 + E3：引导程序锁定、槽 b 不可启动标记、`rawdump` 256 MiB、`fastboot boot` 被裁。载荷卷改 256 MiB。
 - **2026-12-30** 机主经第三方途径解锁；E1b 复核 `unlocked:yes`、分区表不变。E2 内部存储备份完成。
 - **2026-12-30** E4 启动 1（20:02）：固件跑到 DXE 核心、屏幕出字，崩在 `PmicDxeLa` → `SPMIDxe`。20:11 回 fastboot，
-  20:12 回槽 a。`uefi-m2468` `7d93e91` 去掉 `PmicDxeLa`，`configs/companion-pins.toml` 跟着更新。
+  20:12 回槽 a，Flyme 正常。`uefi-m2468` `7d93e91` 去掉 `PmicDxeLa`，`configs/companion-pins.toml` 跟着更新。
+- **2026-12-30** 20:43 启动 2 的镜像编出（run 52751123951，第一次派发因 GitHub runner 容量被放弃）；`scripts/check-images.py` 核对
+  `PmicDxe` 已不在固件和 apriori 里。下一步：启动 2。

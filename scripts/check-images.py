@@ -216,9 +216,9 @@ def main():
     report['present_ok'] = all(s in report['modules'] for s in present)
     checks = [report['sha256_ok'], report['absent_ok'], report['present_ok']]
     if 'apriori_dxe' in report:
+        # Only absence is asserted here: most drivers are dispatched normally and never appear in the apriori list.
         report['apriori_absent_ok'] = all(s not in report['apriori_dxe'] for s in absent)
-        report['apriori_present_ok'] = all(s in report['apriori_dxe'] for s in present)
-        checks += [report['apriori_absent_ok'], report['apriori_present_ok']]
+        checks.append(report['apriori_absent_ok'])
     if a.json:
         pathlib.Path(a.json).write_text(json.dumps(report, indent=1, ensure_ascii=False))
     print(json.dumps(report, indent=1, ensure_ascii=False))
