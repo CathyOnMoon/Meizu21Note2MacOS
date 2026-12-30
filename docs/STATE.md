@@ -73,7 +73,20 @@
 2. **菜单按键输入**：`[Bds] Connect ConIn failed – Not Found!!!`，音量键现在不能选菜单项。前提是固件自己把 SPMI arbiter 配好（之后 `PmicDxeLa`、`ButtonsDxe` 才能回来），或者走 OTG 键盘（`UsbKbDxe` 在固件里）。
 3. **ABL 的另两条仍是魅族 20 结论**：83.5 MiB gunzip 上限、retry-count 归零自动回 fastboot（本机只测到 7 → 5 / 7 → 6）。
 4. **UEFI 内存图**：沿用魅族 20；21 Note 运行时设备树里没有 ADSP MHI / Global Sync / TZ Stat 三块 no-map 区，待核对。
-5. **内核档**：前两次执行（run 52763917289、52767163404）分别停在配置缺项 `trust_components` 和 `CONFIG_XNU_OWNER_DATA_VOLUME_UUID`，都还没到编译内核；两处已补（`3e59a61`、本次），并加上 `CONFIG_XNU_BUILD_ARCHIVES=y`，阶段 2 先关显示（`CONFIG_XNU_NATIVE_LEGACY_DISPLAY=n`，显示归档要等阶段 3 的板级显示构建脚本）。第三次（run 52771114084）进到内核步骤，SoC 补丁序列要用 xnu-12377 目录（已改，`9cc1ae4`）；第四次（run 52773233015）所有归档编出、XNU 编到最终链接，缺 11 个板级钩子符号——用 `scripts/build-board-hooks.py` 打了一份惰性桩归档接进去。第五次派发中。
+5. **内核档**（进行中，截至 2026-12-31 00:33）。每次执行 10–25 分钟，另外还要排 runner（排到约 15 分钟会被放弃、重新派发）：
+
+   | 执行 | run | 停在哪 | 处理 |
+   |---|---|---|---|
+   | 1 | 52763917289 | 配置缺 `trust_components` | `3e59a61` |
+   | 2 | 52767163404 | 缺 `CONFIG_XNU_OWNER_DATA_VOLUME_UUID` | `6d0749b`（并开 `BUILD_ARCHIVES`、阶段 2 先关显示） |
+   | 3 | 52771114084 | SoC 补丁序列要用 xnu-12377 目录 | `9cc1ae4` |
+   | 4 | 52773233015 | 最终链接缺 11 个板级钩子符号 | `735c059` 桩归档 |
+   | 5 | 52779890562 | 桩归档自检比较 nm 名字 | `b4ab91e` |
+   | 6 | 52782032856 | **XNU 链接通过**；预链接要求板级 bring-up 补丁 | `323c473` 移植 `UniXNU-sheng` 的设备补丁序列 |
+   | 7 | 52790965819 | 预链接：`Chained fixup imports are not supported` | `235b7ce` 桩改强定义（`PITFALLS.md` 第 39 条） |
+   | 8 | — | 派发中 | |
+
+   本机有两个几秒钟的预检，派发前先跑：`scripts/check-xnu-patches.py`（183 个补丁能否打上）、`scripts/check-board-hooks-link.py`（钩子归档是否零 import）。
 6. **触摸**：主线 Linux 移植里不通（硬件级）。macOS 下大概率靠按键 / USB。
 7. **持久存储**：macOS 根卷放哪里未解（`RISK.md` 第 1 条）。
 
@@ -81,7 +94,7 @@
 
 | 步骤 | 谁做 | 内容 |
 |---|---|---|
-| 内核档 CI | 代理 | 编译检查（公开种子）出结果后修问题，再用 secret 种子派发 `tier: kernel`；下载、核对大小（`esp.img` ≤ 256 MiB、`boot.img` ≤ 96 MiB）。`UNIXNU_LAB_PASSWORD` 未设时 Data 种子用默认密码 `password`（首次登录后改） |
+| 内核档 CI | 代理 | 第 8 次派发中（secret 种子）；失败就按日志修，成功后下载、核对 SHA256SUMS 与大小（`esp.img` ≤ 256 MiB、`boot.img` ≤ 96 MiB）并记录。`UNIXNU_LAB_PASSWORD` 未设时 Data 种子用默认密码 `password`（首次登录后改） |
 | 菜单按键输入 | 代理 | 根因是 SPMI：`ButtonsDxe` 依赖 `PmicDxeLa` 的两个协议，且经 SPMI 读 SDAM 按键。两条路：固件自己配置 SPMI arbiter，或加 USB 键盘路径 |
 | 阶段 2 刷写 | 你 + 代理 | 第一次写 `rawdump`（256 MiB，`esp.img`）单独一轮确认 + 风险说明；`boot_b` 若固件不变则不用重刷 |
 
@@ -107,3 +120,8 @@
   21:24 回 fastboot，机主选择先不回槽 a。固件领域升为 **device-verified**；`PITFALLS.md` 第 36、37 条记录收尾画面和按键未接通。
 - **2026-12-30** 21:39 回槽 a（机主确认），21:40 Flyme 正常开机。平台种子 secret 设为 chipid 的 SHA-256 前 8 位（本机 chipid 是字母数字串，
   「取末 8 位十六进制」不适用）。内核档第一次编译检查派发（run 52761255242，公开种子）。
+- **2026-12-30** 23:05–23:54 内核档第 5、6 次执行（run 52779890562、52782032856）：XNU 第一次完整链接；预链接（XnuPrelink）要求板级 bring-up 补丁，
+  于是原样纳入 `UniXNU-sheng` 的 xnu-12377 设备补丁序列（`323c473`），并加入本机预检 `scripts/check-xnu-patches.py`（183 个补丁全部可打）。
+- **2026-12-31** 00:23–00:33 第 7 次执行（run 52790965819）：预链接报 `Chained fixup imports are not supported`。根因是桩的 weak 定义——
+  内核对钩子是 `weak_import` 引用，ld64 会把绑定到 weak 函数定义的引用留成 import。改为强定义（`235b7ce`），新增本机预检
+  `scripts/check-board-hooks-link.py`（强定义 0 个 import，旧的 weak 版本复现出 6 个），CI 在 images 步骤前先跑它。第 8 次派发。

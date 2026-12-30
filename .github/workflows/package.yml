@@ -221,6 +221,12 @@ jobs:
               raise SystemExit('No saved seed. Select init_data for a FIRST installation.')
           PY
 
+      - name: board hooks link check
+        # The hooks must be strong definitions: weak ones leave chained-fixup imports that XnuPrelink
+        # refuses after the 25-minute kernel build. This takes seconds.
+        if: steps.pins.outputs.with_kernel == 'true' && hashFiles('device/scripts/check-board-hooks-link.py') != ''
+        run: python3 device/scripts/check-board-hooks-link.py
+
       - name: images
         working-directory: device
         env:
