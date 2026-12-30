@@ -21,8 +21,9 @@
 - **根因已实锤**：21 Note 的 ABL 交接时没有配置 SPMI 总线。leluo123 `04_突破报告` 记录的是同一现象；启动 2 的探针
   更直接——SPMI 核心寄存器能读，通道区域一读就中止（ESR 0x96000010）。魅族 20 同一组驱动开着 `PmicDxeLa` 能启动，差别在 ABL。
   在固件自己把 arbiter 配好之前，任何碰 SPMI 通道区的驱动都不能进固件。
-- **代价**：UEFI 里暂时没有 `PmicGpioProtocol`。`ButtonsDxe` 不崩，但启动 3 的日志 `[Bds] Connect ConIn failed – Not Found!!!`
-  说明按键设备路径没连上——菜单现在只能靠倒计时进默认项，音量键还不能选。
+- **代价**：UEFI 里没有任何 PMIC 协议。`ButtonsDxe` 的 DEPEX 需要其中两个（镜像分析：`4BC5C6D7…`、`9BA45B66…` 只有 `PmicDxeLa` 安装），
+  所以它**根本不会被调度**——启动 3 的 `[Bds] Connect ConIn failed – Not Found!!!` 就是这个结果。而且它的按键本来就是从 PMIC SDAM
+  经 SPMI 读的，绕不开那条没配置的总线。菜单现在只能靠倒计时进默认项。
 - **启动 3 屏幕上的内容**：`UniXNU version 0.1.0`、`built-in configuration`、4 个动作项（Return to firmware / Restart / Power off / Tools）、
   粉字 `no boot entry found`、`Booting Return to firmware in 10 s`。没有载荷是因为 `rawdump` 上还没放东西——属于预期。
   倒计时走完回到固件，BDS 没有可启动的系统，画 `Failed to Find an Operating System!`，10 秒后关机。
@@ -69,7 +70,7 @@
 ## 未验证 / 未知（按重要程度）
 
 1. **UEFI 能否读到 `rawdump`**：`UFSDxe` → `PartitionDxe` → `Fat` 都跑了，但 rawdump 上没有东西，所以还没真正读到过。放上载荷后看菜单是否列出载荷条目。
-2. **菜单按键输入**：`[Bds] Connect ConIn failed – Not Found!!!`，音量键现在不能选菜单项。要么修 `ButtonsDxe` / 按键设备路径，要么走 OTG 键盘（`UsbKbDxe` 在固件里）。
+2. **菜单按键输入**：`[Bds] Connect ConIn failed – Not Found!!!`，音量键现在不能选菜单项。前提是固件自己把 SPMI arbiter 配好（之后 `PmicDxeLa`、`ButtonsDxe` 才能回来），或者走 OTG 键盘（`UsbKbDxe` 在固件里）。
 3. **ABL 的另两条仍是魅族 20 结论**：83.5 MiB gunzip 上限、retry-count 归零自动回 fastboot（本机只测到 7 → 5 / 7 → 6）。
 4. **UEFI 内存图**：沿用魅族 20；21 Note 运行时设备树里没有 ADSP MHI / Global Sync / TZ Stat 三块 no-map 区，待核对。
 5. **内核档**：第一次编译检查进行中（run 52761255242，公开默认种子 `00000001`，只编不刷）。真正的镜像要用 secret 种子重跑一轮。
@@ -81,7 +82,7 @@
 | 步骤 | 谁做 | 内容 |
 |---|---|---|
 | 内核档 CI | 代理 | 编译检查（公开种子）出结果后修问题，再用 secret 种子派发 `tier: kernel`；下载、核对大小（`esp.img` ≤ 256 MiB、`boot.img` ≤ 96 MiB）。`UNIXNU_LAB_PASSWORD` 未设时 Data 种子用默认密码 `password`（首次登录后改） |
-| 菜单按键输入 | 代理 | 查 `ButtonsDxe` 没有 `PmicGpioProtocol` 时建的句柄，对照 `PlatformBootManagerLib` 的按键设备路径；或加 USB 键盘路径 |
+| 菜单按键输入 | 代理 | 根因是 SPMI：`ButtonsDxe` 依赖 `PmicDxeLa` 的两个协议，且经 SPMI 读 SDAM 按键。两条路：固件自己配置 SPMI arbiter，或加 USB 键盘路径 |
 | 阶段 2 刷写 | 你 + 代理 | 第一次写 `rawdump`（256 MiB，`esp.img`）单独一轮确认 + 风险说明；`boot_b` 若固件不变则不用重刷 |
 
 ## 证据目录约定

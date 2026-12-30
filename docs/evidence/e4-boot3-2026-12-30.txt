@@ -82,8 +82,11 @@ Interpretation
     with entry 0 "exit" (Return to firmware) as default and a 10 s timeout. Expected at this stage.
   - No input device: "[Bds] Connect ConIn failed - Not Found!!!" means the keypad device path
     did not connect. "input yes" only says a Simple Text In protocol exists (the serial one).
-    ButtonsDxe ran without crashing but does not deliver keys on this image; volume keys
-    cannot drive the menu yet.
+    ButtonsDxe is never dispatched on this image: its DEPEX (read from the artifact) requires
+    SimpleTextIn, PlatformInfo, TLMM and two protocols that only PmicDxeLa installs
+    (4BC5C6D7-4CA4-8835-D1BC-D29CC2025D4A, 9BA45B66-EFA4-441C-A3E4-ED2224786BE2), and the
+    driver reads the keys from the PMIC SDAM over SPMI (its strings). Volume keys cannot drive
+    the menu until the firmware configures the SPMI arbiter or another input path exists.
   - "Return to firmware" hands control back to BDS, which has no bootable OS:
     PlatformBootManagerUnableToBoot paints the "Failed to Find an Operating System!" logo
     (300 x 300, 8 bpp BMP) and then shuts the phone down after a 10 s stall.
