@@ -14,6 +14,11 @@ this repository, each at the revision configs/companion-pins.toml and feeds.toml
 when the device tree generates and the nodes the kernel reads are present. The seed is the public
 default 00000001 unless given; the real one is never passed here. Nothing is written outside a
 temporary directory and nothing here touches a device.
+
+Scope: board.toml's own [adt] and [payload.adt] tables over the hardware DTS. CI merges the arch,
+SoC and OS profiles into the board first, so its kernel.macho.adt is larger (16416 bytes against
+13624 here on 2026-12-31); what the profiles add is UniXNU's business, what this checks is the
+device repository's part of the tree.
 """
 import argparse
 import pathlib

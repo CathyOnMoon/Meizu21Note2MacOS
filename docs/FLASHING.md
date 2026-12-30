@@ -86,26 +86,36 @@ fastboot reboot
 - 文字停在 `Synchronous Exception at …` 加模块名：某个 DXE 驱动崩了，固件在死循环（启动 1、2）。拍照、按环形顺序读出模块名和偏移；长按电源结束。
 - 最后是 `Error: Image at … start failed: …` 但后面还有别的行：只是那一个驱动返回了错误码（启动 2 的 `RscDxe: No mapping`），固件继续往下走，不一定是故障点。
 
-## 3. 阶段 2 起：加内核载荷（写 boot_b + rawdump）
+## 3. 阶段 2 起：加内核载荷（第一次只写 rawdump）
 
-前置同上，另加：`partition-size:rawdump`（E1 实测 256 MiB）≥ `esp.img` 大小（256 MiB）。
+阶段 2 的镜像（run 52801980351，2026-12-31）：`esp.img` 268,435,456 字节，正好等于 `rawdump` 的 256 MiB；
+`boot.img` 的 108 个模块与启动 3 的镜像清单一致（字节不同只是构建时间戳），所以 **`boot_b` 保留启动 3 的镜像，不重刷**。
+只换内核或内核参数时同样只需重刷 `rawdump`。
+
+前置同上，另加：`fastboot getvar partition-size:rawdump` 为 `0x10000000`（256 MiB），`esp.img` 不超过它。
 
 ```sh
 fastboot getvar current-slot            # a
+fastboot getvar partition-size:rawdump  # 0x10000000
 ```
 
 ⚠️ **逐条确认：**
 ```sh
-fastboot flash boot_b images/boot.img
 fastboot flash rawdump images/esp.img
 fastboot --set-active=b
 fastboot reboot
 ```
 
-**期望**：UniXNU 菜单出现 “macOS 27.3 (Meizu 21 Note)” 条目，5 秒后自动进入 → DarwinBoot 日志 → 内核阶段条 / 恐慌屏
-→ 内核参数 `autoreset=180` 到时自己重启回 fastboot。拍照、记录每次启动到了哪一步。
+**期望的屏幕顺序**（拍照：每一屏都拍，前后重叠）：
+1. 调试文字滚过（启动 3 见过的那一段），然后 UniXNU 菜单——这次应该列出 **“macOS 27.3 (Meizu 21 Note)”** 条目，粉字 `no boot entry found` 消失。
+   没有这一条 = UEFI 没读到 `rawdump` 上的 FAT 卷（看页脚有没有 `UNIXNU:` 读盘的报错）。
+2. 倒计时 5 秒后进入 DarwinBoot：绿色进度块，然后 DarwinBoot 的加载日志（读 `kernel.macho` 136 MiB 需要几秒）。
+3. 内核阶段条：内核入口处一条**蓝色**横条，开 MMU 前一条**品红**横条（都在绿色块的下方，各占 1/16 屏）。蓝条 = 内核真的开始跑了；品红条 = 走到了开 MMU。
+4. 之后黑屏或停在最后的画面：阶段 2 的内核没有显示驱动，是「盲跑」。能看到的只有恐慌屏（panic 时内核自己往帧缓冲上画字）。
+5. `autoreset=180`：内核起来 180 秒后自己复位 → ABL 再启动槽 b → 固件 → 菜单 → 再来一遍。**不要让它循环**：第一次测试到 3 分钟左右就长按电源结束。
 
-只换内核或内核参数时，只需重刷 `rawdump`（不动 boot_b）。
+**判断**：有蓝条 = DarwinBoot 把内核装进内存并跳转成功；有品红条 = 内核走过了最早的汇编阶段；两者都没有 = 问题在 DarwinBoot 装载
+136 MiB 的 MH_FILESET 内核这一步（拍下 DarwinBoot 的日志）。
 
 ## 4. 回退与救砖
 

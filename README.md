@@ -3,7 +3,7 @@
 > **Meizu 21 Note（m2468，M468Q，骁龙 8 Gen 2 / SM8550）原生运行 macOS 27.3 的 UniXNU 移植。**
 > 目标：能登录 Apple 账户、使用 App Store 的桌面 macOS；Flyme 原样保留在槽位 a，双系统共存。
 >
-> **Current status: the firmware is alive on the device (stage E4, 2026-12-30). Boot 1 crashed in the vendor PMIC driver, boot 2 stopped at a debug probe — both because the ABL hands over an unconfigured SPMI arbiter — and boot 3, with both out of the image, runs every driver and BDS and shows the UniXNU menu on the panel (built-in configuration, `no boot entry found`: no payload on rawdump yet; the menu has no key input yet). Next: the kernel tier and the rawdump payload. See [docs/STATE.md](docs/STATE.md) (中文).**
+> **Current status: the firmware is alive on the device (stage E4, 2026-12-30). Boot 1 crashed in the vendor PMIC driver, boot 2 stopped at a debug probe — both because the ABL hands over an unconfigured SPMI arbiter — and boot 3, with both out of the image, runs every driver and BDS and shows the UniXNU menu on the panel (built-in configuration, `no boot entry found`: no payload on rawdump yet; the menu has no key input yet). The kernel tier built on 2026-12-31 (CI run 52801980351, tenth attempt): a 256 MiB `esp.img` with the 136 MiB prelinked macOS 27.3 kernel (pairing complete) and the first-installation Data seed, plus a `boot.img` with the same 108 firmware modules as boot 3. Nothing of stage 2 has run on the phone yet; next is the rawdump flash in its own confirmation round. See [docs/STATE.md](docs/STATE.md) (中文).**
 > Only `boot_b` and the slot metadata have ever been written; `boot_a` and every boot-chain partition are untouched, Flyme is the daily system on slot a.
 
 这是 **UniXNU** 生态里的一个「格式 2」设备仓库：`board.toml` 描述板子，UniXNU 的构建驱动
@@ -80,7 +80,7 @@ scripts/make-images.sh --uefi ../uefi-m2468 --kernel --init-data   # + esp.img +
 |---|---|---|
 | 0 | 仓库、固件板级包、CI | ✅ 固件档 CI 三轮通过 |
 | 1 | 固件点亮屏幕：UEFI 文字 / UniXNU 菜单 | ✅ 启动 3（2026-12-30）：UEFI 跑完全部驱动和 BDS，**UniXNU 菜单显示在屏幕上**。内置配置 + `no boot entry found`（rawdump 上还没有载荷）；按键输入暂未接通，菜单靠倒计时进默认项 |
-| 2 | DarwinBoot → XNU 内核入口（自动复位验证） | 🔶 内核档 CI 调试中：**XNU 已能完整编译并链接**（2026-12-31 凌晨），**预链接已通过**（136 MiB 内核，配对完整），正在打通载荷打包（第 10 次执行）；还没上过真机 |
+| 2 | DarwinBoot → XNU 内核入口（自动复位验证） | 🔶 阶段 2 镜像已编出（2026-12-31，[run 52801980351](https://github.com/CathyOnMoon/Meizu21Note2MacOS/actions/runs/52801980351)）：`esp.img` 256 MiB（136 MiB 预链接内核，配对完整）；**还没上过真机**，下一步刷 `rawdump` |
 | 3 | 显示（复用 bootloader 帧缓冲）、触控（Goodix Berlin） | ⏳ |
 | 4 | GPU（Adreno 740 + NativeMetal）、Wi-Fi/蓝牙、音频、电源 | ⏳ |
 | 5 | 持久化根卷（分区方案待定）、Apple 账户 / App Store | ⏳ |

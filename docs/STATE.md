@@ -2,8 +2,9 @@
 
 > 每次构建、每次真机启动后更新本页。状态只升到证据支持的那一级（`AGENTS.md` 规则 5）。
 
-**当前：阶段 1（固件点亮）达成 —— 启动 3（2026-12-30 21:22）UEFI 跑完全部驱动和 BDS，UniXNU 菜单显示在屏幕上。
-固件领域升为 device-verified。下一步是阶段 2：内核档 CI + 把载荷放到 `rawdump`。**
+**当前：阶段 1（固件点亮）达成 —— 启动 3（2026-12-30 21:22）UEFI 跑完全部驱动和 BDS，UniXNU 菜单显示在屏幕上，固件领域 device-verified。
+阶段 2 的镜像已编出（2026-12-31 01:47，内核档 CI 第 10 次执行 run 52801980351 通过）：`esp.img`（256 MiB，内含 136 MiB 的 macOS 27.3 预链接内核
+和首次安装的 Data 种子）与 `boot.img`。下一步：把 `esp.img` 刷到 `rawdump`，做第一次内核启动——每条写命令单独一轮确认。**
 **引导程序已由机主解锁**（2026-12-30，第三方途径），每次写之前都复核 `fastboot getvar unlocked` = `yes`。Flyme 在槽 a。
 启动 3 之后已回槽 a，Flyme 21:40 正常开机。仓库 secret `UNIXNU_UNIQUE_CHIP_ID` 已设（本机 chipid 的 SHA-256 前 8 位，数值不在任何文件里）。
 
@@ -45,6 +46,8 @@
 | **E4 启动 1** | ✅ 到 DXE 核心 | 固件被 ABL 启动、屏幕出调试文字；崩在 `PmicDxeLa`；`docs/evidence/e4-boot1-…` |
 | **E4 启动 2** | ✅ 驱动启动顺序表跑完 | 无异常跑完 83 项；停在调试探针的外部中止；`docs/evidence/e4-boot2-…` |
 | **E4 启动 3** | ✅ **UniXNU 菜单显示** | 全部驱动、BDS、GOP 控制台、UniXNU 应用都跑通；`docs/evidence/e4-boot3-2026-12-30.txt` + 4 张裁剪照片；固件领域 **device-verified** |
+| **内核档 CI** | ✅ 第 10 次执行通过 | [run 52801980351](https://github.com/CathyOnMoon/Meizu21Note2MacOS/actions/runs/52801980351)（16 分 40 秒，revision `d560214`）；前 9 次各停在哪、怎么修的见「未验证」第 5 条的表 |
+| **阶段 2 镜像** | `esp.img` 268,435,456 字节（= `rawdump` 的 256 MiB） | sha256 `9415073e…`；`boot.img` 1,232,896 字节 sha256 `fa47a0cb…`（108 个模块，与启动 3 的镜像同一份清单，`scripts/check-images.py` 通过）；`kernel.macho` 142,721,024 字节 sha256 `4fcff590…`。载荷卷内容用 mtools 核对：`EFI/UniXNU/unixnu.toml`（条目「macOS 27.3 (Meizu 21 Note)」，倒计时 5 秒）+ `Payloads/kernel.macho`（打完入口探针、重新封印后 sha256 `59b0a055…`）、`kernel.macho.adt`、`kernel.macho.trustcache`、`kernel.macho.gpuaddon`、`scratch-data.img`。本地副本 `~/Projects/m2468/images/kernel-run-52801980351/`（含首次安装的 Data 种子） |
 | 回槽 a | ✅ 三次 | 每次都 `--set-active=a` + `reboot`，经机主确认；Flyme 都正常启动（adb `sys.boot_completed=1`、槽 `_a`） |
 | 文档 | README / AGENTS / HARDWARE / PITFALLS / FLASHING / RISK / 本页 | — |
 
@@ -73,7 +76,9 @@
 2. **菜单按键输入**：`[Bds] Connect ConIn failed – Not Found!!!`，音量键现在不能选菜单项。前提是固件自己把 SPMI arbiter 配好（之后 `PmicDxeLa`、`ButtonsDxe` 才能回来），或者走 OTG 键盘（`UsbKbDxe` 在固件里）。
 3. **ABL 的另两条仍是魅族 20 结论**：83.5 MiB gunzip 上限、retry-count 归零自动回 fastboot（本机只测到 7 → 5 / 7 → 6）。
 4. **UEFI 内存图**：沿用魅族 20；21 Note 运行时设备树里没有 ADSP MHI / Global Sync / TZ Stat 三块 no-map 区，待核对。
-5. **内核档**（进行中，截至 2026-12-31 01:30）。每次执行 10–25 分钟，另外还要排 runner（排到约 15 分钟会被放弃、重新派发）：
+5. **内核能不能起来**（镜像只到 host-verified）。第一次启动要回答四件事：UEFI 能不能读到 `rawdump` 上的 FAT 卷、菜单里出现内核条目（也就是第 1 条）；DarwinBoot 能不能把 136 MiB 的 MH_FILESET 内核装进内存；内核入口的蓝条、开 MMU 前的品红条出不出来（`docs/FLASHING.md` 第 3 节）；之后内核盲跑（阶段 2 没有显示驱动）到 `autoreset=180` 自己复位。固件和内核都没有温度管理，照旧 ≤ 3 分钟、人守着。
+
+   内核档 CI 的十次执行（2026-12-30 22:34 – 12-31 01:47）。每次执行 10–25 分钟，另外还要排 runner（排到约 15 分钟会被放弃、重新派发）：
 
    | 执行 | run | 停在哪 | 处理 |
    |---|---|---|---|
@@ -86,7 +91,7 @@
    | 7 | 52790965819 | 预链接：`Chained fixup imports are not supported` | `235b7ce` 桩改强定义（`PITFALLS.md` 第 39 条） |
    | 8 | 52795062538 | 最终链接：`sheng_dump_user_backtrace` 重复定义（bring-up 补丁自己定义了它） | `56ad38a` 删掉这条桩（剩 15 个） |
 | 9 | 52797598267 | **预链接通过**（136 MiB 的 MH_FILESET 内核，配对完整、无缺项）；载荷步骤生成设备树时失败：`board.toml [adt]` 的表写法不对 | `1931c8f` 修 `[adt]`，加本机预检 `check-adt.py` |
-| 10 | — | 派发中 | |
+| 10 | 52801980351 | ✅ **通过**：`esp.img`、`boot.img`、`kernel.macho`、`package.manifest.json`（183 条补丁，设备仓库 `d560214`） | — |
 
    本机有三个几秒钟的预检，派发前先跑（CI 在 images 步骤前也会跑后两个）：`scripts/check-xnu-patches.py`（183 个补丁能否打上）、`scripts/check-board-hooks-link.py`（钩子归档是否零 import）、`scripts/check-adt.py`（载荷的设备树能否生成）。
 6. **触摸**：主线 Linux 移植里不通（硬件级）。macOS 下大概率靠按键 / USB。
@@ -96,7 +101,7 @@
 
 | 步骤 | 谁做 | 内容 |
 |---|---|---|
-| 内核档 CI | 代理 | 第 10 次派发中（secret 种子）；失败就按日志修，成功后下载、核对 SHA256SUMS 与大小（`esp.img` ≤ 256 MiB、`boot.img` ≤ 96 MiB）并记录。`UNIXNU_LAB_PASSWORD` 未设时 Data 种子用默认密码 `password`（首次登录后改） |
+| 阶段 2 刷写 | 你 + 代理 | 手机进 fastboot → 只读复核（`unlocked` = yes、当前槽 a、`partition-size:rawdump` = 256 MiB）→ 逐条确认：`fastboot flash rawdump esp.img` → `fastboot --set-active=b` → `fastboot reboot`。`boot_b` 保留启动 3 的镜像不重刷（内核档重编的 `boot.img` 模块清单相同，只差构建时间戳；少写一次少一分风险）。测试 ≤ 3 分钟 → 长按电源 → 音量下 + 电源进 fastboot → `--set-active=a` → `reboot`。`UNIXNU_LAB_PASSWORD` 未设，Data 种子里的账户 `unixnu` 密码是默认的 `password`（首次登录后改） |
 | 菜单按键输入 | 代理 | 根因是 SPMI：`ButtonsDxe` 依赖 `PmicDxeLa` 的两个协议，且经 SPMI 读 SDAM 按键。两条路：固件自己配置 SPMI arbiter，或加 USB 键盘路径 |
 | 阶段 2 刷写 | 你 + 代理 | 第一次写 `rawdump`（256 MiB，`esp.img`）单独一轮确认 + 风险说明；`boot_b` 若固件不变则不用重刷 |
 
@@ -134,3 +139,7 @@
   载荷步骤跑完入口探针、加密封印、设备树编译，在生成 ADT 时失败：`[adt.defaults.u32]` 里的 `kern.maxvnodes` 没加引号（TOML 当成子表），
   `[adt.buttons]` 没按类型分表。修正 `board.toml`（`1931c8f`），新增本机预检 `scripts/check-adt.py`（旧 `board.toml` 一秒复现该错误），
   CI 改为「board host checks」一步跑两个预检。第 10 次派发。
+- **2026-12-31** 01:24–01:47 第 10 次执行（run 52801980351）**通过**：产物 `esp.img` 268,435,456 字节、`boot.img` 1,232,896 字节、`kernel.macho` 142,721,024 字节，
+  SHA256SUMS 全部核对；`scripts/check-images.py` 通过，108 个模块与启动 3 的镜像清单一致（镜像字节不同只是构建时间戳）。用 mtools 核对载荷卷：
+  `unixnu.toml` 的条目和内核参数与配置一致，卷内 `kernel.macho` 的 sha256 与 `kernel.macho.crypto-hmac.json` 记录一致，`scratch-data.img` 与
+  `installation-seed-macos` 产物逐字节相同（已另存本地）。**下一步：`rawdump` 刷写确认轮。**

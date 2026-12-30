@@ -56,7 +56,8 @@
 
 **后果**：macOS 载荷丢失，UEFI 起来但找不到内核。**不影响 Flyme**（Flyme 自己不用这个分区的旧内容）。
 
-**规避**：重刷 `esp.img` 即修复；载荷里不放任何唯一数据（种子在 CI secret / 本地环境变量，不在 ESP 上）。
+**规避**：重刷 `esp.img` 即修复。ESP 上的 `Payloads/scratch-data.img` 是首次安装的 Data 种子（`installation-seed-macos` 产物，与 CI 缓存里的一份逐字节相同，
+本地另存在 `images/kernel-run-<run>/installation-seed/`）；它坏了就重刷，macOS 这一侧还没有任何用户数据。平台种子本身在 CI secret 里，不在 ESP 上。
 
 **剩余风险**：中（会发生），但可恢复。
 
