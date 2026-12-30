@@ -7,17 +7,20 @@ board symbols that UniXNU-sheng provides with its platform-power, display, GPU a
 The kernel declares them weak_import, but ld64 refuses an undefined weak import in a -kernel link,
 so a board without those archives has to define them. Zero or NULL keeps every hook path inert:
 the authenticated open returns EAUTH, no GPU addon, no external display, no sleep. The board's
-xnu-12377 device series (patches/xnu-12377, taken from UniXNU-sheng) adds five more:
+xnu-12377 device series (patches/xnu-12377, taken from UniXNU-sheng) adds four more:
 native_source_storage_start (source-storage-runtime), boot_log_checkpoint and boot_log_rounds
-(bsd_init), sheng_boot_watchdog_policy (load_init_program) and sheng_dump_user_backtrace
-(kern_exit).
+(bsd_init) and sheng_boot_watchdog_policy (load_init_program); its fifth hook,
+sheng_dump_user_backtrace, the bring-up patch defines itself in osfmk/kern/exception.c.
 
 Every definition is strong on purpose. A weak definition bound to a weak_import reference leaves
 the kernel with chained-fixup imports (ld64 keeps the bind so that a stronger definition could win),
 and XnuPrelink refuses a kernel with imports ("Chained fixup imports are not supported", run
 52790965819); the same link with strong definitions has none (ld-1267, -static -kernel). So a
-driver archive that defines one of these for real replaces its stub here instead of overriding it;
-the duplicate-symbol error of the link names the one to delete.
+definition elsewhere replaces its stub here instead of overriding it; the duplicate-symbol error
+of the link names the one to delete (run 52795062538: sheng_dump_user_backtrace). The kernel defines
+native_owner_root_accepted and native_owner_root_mount_device under XNU_OWNER_ROOT_AUDIT and
+native_gpu_addon_stage under XNU_OWNER_DATA_MOUNT; a board that enables one of them deletes its stub.
+scripts/check-board-hooks-link.py proves the import-free link on the host.
 
 Runs from the kernel archive plan with the assembled tree as cwd: writes
 build/board-hooks/libBoardHooks.a (linked through CONFIG_XNU_EXTRA_LD_ARCHIVES) and
@@ -41,7 +44,6 @@ HOOKS = [
     'sheng_sched_has_active_gpu_render', 'native_exit_trace', 'native_owner_root_accepted',
     'native_owner_root_mount_device', 'native_gpu_addon_stage',
     'native_source_storage_start', 'boot_log_checkpoint', 'boot_log_rounds', 'sheng_boot_watchdog_policy',
-    'sheng_dump_user_backtrace',
 ]
 
 SOURCE = r'''/* Inert board hooks of the m2468 bring-up kernel (scripts/build-board-hooks.py).
@@ -76,7 +78,6 @@ void native_source_storage_start(void) {}                              /* source
 void boot_log_checkpoint(const char *stage) { (void)stage; }           /* bsd_init: the boot log lives in another archive */
 volatile unsigned int boot_log_rounds = 0;                             /* bsd_init: with log=1 the boot waits for this to become non-zero */
 int sheng_boot_watchdog_policy(void *proc, unsigned long long scratch) { (void)proc; (void)scratch; return 0; }
-void sheng_dump_user_backtrace(const char *tag) { (void)tag; }         /* kern_exit: the exit trace of the board log */
 '''
 
 (OUT / 'BoardHooks.c').write_text(SOURCE)
