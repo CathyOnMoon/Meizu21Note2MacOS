@@ -4,7 +4,7 @@ schema_version = 1
 name = "m2468"
 soc = "SM8550"
 os_profile = "macos-27.3-26C5035r"
-summary = "Meizu 21 Note (M468Q): macOS 27.3 through UniXNU on a Mu-Silicium UEFI. Boot chain only so far: the firmware package builds in CI and its first boot.img ran on the device on 2026-12-30 (stage E4, boot 1) - SEC and the DXE core run and draw the log on the panel, then the vendor PmicDxeLa driver faults in SPMIDxe because the ABL hands over an unconfigured SPMI arbiter; the second image drops that driver. boot_b is 96 MiB, rawdump 256 MiB, fastboot boot is stripped (E3). The owner unlocked the bootloader the same day. Flyme stays on slot a: the firmware goes to boot_b, the payload FAT volume to rawdump."
+summary = "Meizu 21 Note (M468Q): macOS 27.3 through UniXNU on a Mu-Silicium UEFI. The firmware boots on the device (2026-12-30, stage E4, three boots): the first image crashed in the vendor PmicDxeLa driver because the ABL hands over an unconfigured SPMI arbiter, the second stopped at a probe with the same cause, and the third (uefi-m2468 b20169d) runs through DXE dispatch and BDS to the UniXNU menu on the panel. No payload is on the phone yet (rawdump 256 MiB) and the menu has no key input yet; boot_b is 96 MiB, fastboot boot is stripped (E3). The owner unlocked the bootloader the same day. Flyme stays on slot a: the firmware goes to boot_b, the payload FAT volume to rawdump."
 
 [[area]]
 id = "configuration"
@@ -47,7 +47,7 @@ limits = [
   "The persistent storage of the macOS root volume is undecided (see the storage area).",
 ]
 next_action = [
-  "Build the kernel tier in GitHub Actions once the firmware has shown the menu on the device; record its host evidence.",
+  "Build the kernel tier in GitHub Actions now that the firmware has shown the menu on the device (boot 3, 2026-12-30); record its host evidence.",
   "Commit unixnu.lock once unixnu fetch has completed (the XNU source is only needed by the kernel tier).",
 ]
 evidence = [
@@ -57,7 +57,7 @@ evidence = [
 
 [[area]]
 id = "firmware"
-status = "host-verified"
+status = "device-verified"
 components = ["DarwinBoot"]
 paths = ["board.toml", "docs/FLASHING.md", "docs/PITFALLS.md", "docs/evidence/**"]
 inputs = [
@@ -91,21 +91,23 @@ findings = [
   "This firmware writes nothing to flash on that path (PcdEmuVariableNvModeEnable TRUE, no flash variable store), so a dead-looped test only drains the battery; it has no thermal management, so every firmware test is ended by holding power within about three minutes (boot 1 stayed on the crash screen for about nine minutes, no heat felt).",
   "Stage E4, boot 2 (2026-12-30 20:50, boot_b, image of CI run 52751123951, firmware 7d93e91): the apriori list runs to its last entry (DiskIo, Partition, Fat, UFSDxe, the USB stack, ButtonsDxe, SimpleFbDxe, ConSplitter, GraphicsConsoleDxe, BdsDxe, RscDxe, which alone returns EFI_NO_MAPPING) with no exception. Then the drivers outside the apriori list: SpmiResetDxe took a synchronous external abort (ESR 0x96000010, FAR 0xC500008) and the ArmCpuDxe exception handler dead-looped, so the remaining drivers, BDS and the UniXNU menu are still unseen.",
   "The on-screen log is a ring, not a scrolling terminal: Silicium's FrameBufferSerialPortLib wraps to the top when the panel is full and clears the line it writes and the next one. A photo is read from below the blank line to the bottom edge (oldest), then from the top edge to the blank line (newest); about 115 lines of 70 characters fit. The boot-2 photo shows only the lower 60 % of the panel.",
+  "Stage E4, boot 3 (2026-12-30 21:22, boot_b, image of CI run 52757654611, firmware b20169d): every driver of the volume dispatched without an exception, BDS ran and the UniXNU application drew its menu on the panel, so the GOP console works: 'version 0.1.0', 'built-in configuration', four action entries, 'no boot entry found', timeout 10000 ms. After the default 'Return to firmware' BDS found no bootable OS and painted 'Failed to Find an Operating System!' (PlatformBootManagerUnableToBoot), then shuts the phone down. '[Bds] Connect ConIn failed - Not Found!!!': the keypad device path does not connect, so the volume keys cannot drive the menu on this image. The USB function stack runs (EFI_USBFN_IO_PROTOCOL 32D2963A-FE5D-4F30-B633-6E5DC55603CC is the last protocol of the ring)."
 ]
 completion = [
   "Host: Build/m2468Pkg/DEBUG_CLANGPDB/FV/SILICIUM_UEFI.fd is exactly 0x300000 bytes and contains UniXNU, UniXNUDxe, DarwinBoot, UFSDxe, PartitionDxe and Fat. (Done, CI run 52681280841.)",
-  "Device: the firmware gets through DXE dispatch to BDS and shows the UniXNU menu or its no-configuration message; the photo and the image revision are recorded under evidence/<boot-id>/. (Boot 1 on 2026-12-30 showed the debug text and crashed in PmicDxeLa, which is not enough.)",
+  "Device: the firmware gets through DXE dispatch to BDS and shows the UniXNU menu or its no-configuration message; the photo and the image revision are recorded under evidence/<boot-id>/. (Done: boot 3 on 2026-12-30 showed the menu, docs/evidence/e4-boot3-2026-12-30.txt.)",
 ]
 limits = [
   "Measured on the Meizu 21 Note ABL so far: fastboot boot stripped, a boot v4 gzip(BootShim + FD) image with a 5-byte ramdisk is booted, flashing a slot's boot partition and set-active reset that slot's metadata, the retry budget counts down. Still inherited from the Meizu 20: the 83.5 MiB gunzip cap and the fallback to fastboot at retry-count 0.",
   "The Advanced Logger QR export (AdvancedLogDxe) is not integrated yet; the firmware log is the on-screen debug text of FrameBufferSerialPortLib until then.",
   "uefi-watchdog stays off: the Meizu firmware boots with the Gunyah watchdog disabled (disable_gunyah_watchdog = true) and has no ShengBootGuard.",
-  "Nothing outside the apriori list has been seen to run: the remaining drivers, BDS and the UniXNU menu wait for the boot-3 image (no SpmiResetDxe). Whether UFSDxe reaches the UFS and the rawdump partition is unknown until the menu looks for its configuration.",
-  "PmicDxeLa stays out until the firmware configures the SPMI arbiter itself, so UEFI has no PMIC GPIO protocol on this phone; ButtonsDxe ran without it in boot 2, whether its keys work is unknown.",
+  "The menu ran on the built-in configuration because no payload is on rawdump yet, so whether UFSDxe reads that partition is not observed until the payload image is flashed; 'no boot entry found' is the expected text without one.",
+  "PmicDxeLa stays out until the firmware configures the SPMI arbiter itself, so UEFI has no PMIC GPIO protocol on this phone. Boot 3 showed '[Bds] Connect ConIn failed - Not Found!!!': ButtonsDxe runs but the keypad device path of PlatformBootManagerLib does not connect, so the menu has no key input yet.",
 ]
 next_action = [
-  "Boot 3 with uefi-m2468 b20169d (no SpmiResetDxe): flash boot_b, set-active=b, reboot, photograph the whole panel in two overlapping halves within three minutes, hold power, return to slot a.",
-  "Follow the log past the remaining drivers to BDS and the UniXNU menu or its no-configuration message; take out the driver named by the next exception, if any.",
+  "Keep the boot-3 firmware (uefi-m2468 b20169d) for the kernel tier: it is the firmware the menu was shown with.",
+  "Give the menu key input: compare the handle ButtonsDxe creates without PmicGpioProtocol with the keypad device path of PlatformBootManagerLib, or add a USB keyboard path (UsbKbDxe is in the volume).",
+  "Once the payload is on rawdump, confirm that the menu lists the payload entry instead of 'no boot entry found' (UFSDxe -> PartitionDxe -> Fat on rawdump).",
 ]
 evidence = [
   { kind = "source", reference = "https://github.com/RiverKawa271828/uefi-m2381/blob/main/Platforms/Meizu/m2381Pkg/m2381.dsc", result = "Meizu 20 board package with UniXNU, UniXNUDxe and DarwinBoot in the DSC; KailuaPkg include; FD base 0xA7100000." },
@@ -121,6 +123,7 @@ evidence = [
   { kind = "device", reference = "docs/evidence/e1b-fastboot-getvar-unlocked-2026-12-30.txt", command = "fastboot getvar all; fastboot oem device-info (after the owner's unlock, phone in fastboot via volume down + power, slot a)", revision = "c524ff7db1e4d088fb8be5733d934d6cd887c84d", result = "lock_state unlocked, unlocked yes, Device unlocked true, Device critical unlocked true; partition sizes unchanged (boot_a/boot_b 0x6000000, rawdump 0x10000000); current-slot a; slot b unbootable yes before the first flash; battery-voltage 4375. Identity fields redacted." },
   { kind = "device", reference = "docs/evidence/e4-boot1-2026-12-30.txt", command = "fastboot flash boot_b boot.img; fastboot --set-active=b; fastboot reboot (boot.img of CI run 52681280841, firmware 0ae400d8060004a2bf875a408928fbbd63ddaf9c; each command confirmed by the owner)", revision = "c524ff7db1e4d088fb8be5733d934d6cd887c84d", result = "Boot 1, 2026-12-30 20:02: SEC and the DXE core run and draw the debug log on the panel; Synchronous Exception at 0xC46BD840 in SPMI.dll (+0x3840) called from PmicDxe.dll (+0xD044) called from DxeCore.dll; the firmware dead-loops with the log on screen. Flashing boot_b reset slot b to unbootable no, successful no, retry-count 7; the boot took the count to 5. Photo docs/evidence/e4-boot1-screen-2026-12-30.jpg." },
   { kind = "device", reference = "docs/evidence/e4-boot2-2026-12-30.txt", command = "fastboot flash boot_b boot.img; fastboot --set-active=b; fastboot reboot; photograph the panel (boot.img of CI run 52751123951, firmware 7d93e911249df083bedae5c99ba009d6d78cac6d; each write confirmed by the owner)", revision = "5231dcc7974543672b8915e8734a9bfd46f443dd", result = "Boot 2, 2026-12-30 20:50: the whole apriori list dispatched without an exception (ButtonsDxe, UFSDxe, Fat, BdsDxe included; RscDxe returns No mapping); then Synchronous Exception at 0xBF487860 in SpmiResetDxe.pdb, data abort, synchronous external abort, ESR 0x96000010, FAR 0xC500008, and the handler dead-looped. Photo docs/evidence/e4-boot2-screen-2026-12-30.jpg (lower 60 % of the panel). Slot b retry-count 5 when back in fastboot at 20:53:23; returned to slot a, Flyme booted at 20:58:15." },
+  { kind = "device", reference = "docs/evidence/e4-boot3-2026-12-30.txt", command = "fastboot flash boot_b boot.img; fastboot --set-active=b; fastboot reboot; photograph the panel (boot.img of CI run 52757654611, firmware b20169d5a34bbc27d9cbd9a77f3c969307530197; each write confirmed by the owner)", revision = "a389e97373574dc2a2d93a5bd3f9b9ecafcad1cd", result = "Boot 3, 2026-12-30 21:22: the firmware dispatches every driver, BDS runs and the UniXNU menu is drawn: 'version 0.1.0', 'built-in configuration', entries Return to firmware / Restart / Power off / Tools, 'no boot entry found', 'Booting Return to firmware in N s'; '[Bds] Connect ConIn failed - Not Found!!!' (no key input); after the timeout 'Failed to Find an Operating System!'. Photos docs/evidence/e4-boot3-menu-2026-12-30.jpg and docs/evidence/e4-boot3-no-os-2026-12-30.jpg. Back in fastboot at 21:24:03 with slot b retry-count 6; slot a untouched." },
 ]
 
 [[area]]
@@ -463,6 +466,7 @@ findings = [
   "unixnu build firmware fetches the edk2 reference (microsoft/mu_basecore cfb93724) itself and initializes the submodules board.toml [firmware] lists; no unixnu fetch step is needed for the firmware tier.",
   "Stage E1: rawdump is 256 MiB, not the 128 MiB the mainline Linux port uses; board.toml [payload] size_mib is 256 accordingly. boot_b (96 MiB) holds the 1,286,144-byte boot.img many times over.",
   "Stage E4, boot 1 (2026-12-30): the 1286144-byte boot.img of run 52681280841 was flashed to boot_b and booted by the ABL, so the boot v4 header, the gzip(BootShim + FD) kernel field and the 5-byte placeholder ramdisk are accepted by this ABL. The image for boot 2 was built from uefi-m2468 7d93e91 (PmicDxeLa dropped after boot 1) and booted the same way; the image for boot 3 is built from uefi-m2468 b20169d (SpmiResetDxe dropped after boot 2).",
+  "Stage E4, boot 3 (2026-12-30): the 1232896-byte boot.img of run 52757654611 (uefi-m2468 b20169d) was flashed to boot_b and booted to the UniXNU menu, so this image shape (header v4, gzip(BootShim + FD), 5-byte placeholder ramdisk) is the one the kernel tier keeps; its firmware step builds the same b20169d unless configs/companion-pins.toml changes.",
 ]
 completion = [
   "Firmware tier: boot.img and the FD are produced and verified by the unixnu bootimg round-trip (gzip, shim, FD, ramdisk bytes). (Done, CI run 52681280841.)",
@@ -473,14 +477,15 @@ limits = [
   "The images of a kernel tier carry the platform seed of one device; artifacts are therefore short-lived and the repository secret UNIXNU_UNIQUE_CHIP_ID has to be set before that tier is used for the owner's phone.",
 ]
 next_action = [
-  "Boot 3: flash the boot.img built from uefi-m2468 b20169d (no SpmiResetDxe) to boot_b with the owner's confirmation, photograph the whole panel, return to slot a.",
-  "Build the kernel tier once the firmware shows the menu on the device.",
+  "Build the kernel tier now that the firmware shows the menu on the device (boot 3); the repository secret UNIXNU_UNIQUE_CHIP_ID has to be set first.",
+  "Flash payload.img (esp.img) to rawdump (256 MiB) only in its own confirmation round: with boot_b it is one of the two partitions this port writes.",
 ]
 evidence = [
   { kind = "host", reference = "https://github.com/CathyOnMoon/Meizu21Note2MacOS/actions/runs/52681280841", command = "scripts/make-images.sh --uefi uefi-m2468 --skip-extract (workflow images, tier firmware, macos-26 runner)", revision = "d4d83557559c807dae89da0a6f926a812f77415c", result = "images-firmware: boot.img 1286144 bytes sha256 9f969f49dbdf70ac3b7f31e94b9692bacbc2e877eea32ae040ddaeb656a226e6, SILICIUM_UEFI.fd 3145728 bytes sha256 80c2d8703d423f617746efafcb5031f5693b00fac4c0e17af740cb77d733f041, boot.json (header_version 4, ramdisk_bytes 5, shim_bytes 336, hardware_tested false); SHA256SUMS verified after download. Runs 52676521071 (defconfig name) and 52679449541 (Device-Binaries pin) failed before." },
   { kind = "device", reference = "docs/evidence/e1-fastboot-getvar-2026-12-30.txt", command = "fastboot getvar all (partition sizes for the two images)", revision = "fc1f4df3ac2d36c3b46c174f261968ff6f78446d", result = "partition-size:boot_b 0x6000000 (96 MiB) >= boot.img 1286144 bytes; partition-size:rawdump 0x10000000 (256 MiB) = payload volume size; max-download-size 805306368. Nothing was written." },
   { kind = "device", reference = "docs/evidence/e4-boot1-2026-12-30.txt", command = "fastboot flash boot_b boot.img (Sending boot_b 1256 KB, Writing OKAY), then fastboot --set-active=b and fastboot reboot", revision = "c524ff7db1e4d088fb8be5733d934d6cd887c84d", result = "The 1286144-byte boot.img of run 52681280841 was accepted and booted by the ABL; the image sizes still fit boot_b (0x6000000) and rawdump (0x10000000)." },
   { kind = "device", reference = "docs/evidence/e4-boot2-2026-12-30.txt", command = "fastboot flash boot_b boot.img (Sending boot_b 1204 KB, Writing OKAY), then fastboot --set-active=b and fastboot reboot", revision = "5231dcc7974543672b8915e8734a9bfd46f443dd", result = "The 1232896-byte boot.img of run 52751123951 (SHA256SUMS verified, check-images.py: 109 modules, PmicDxe absent) was accepted and booted by the ABL." },
+  { kind = "device", reference = "docs/evidence/e4-boot3-2026-12-30.txt", command = "fastboot flash boot_b boot.img (Sending boot_b 1204 KB, Writing OKAY), then fastboot --set-active=b and fastboot reboot", revision = "a389e97373574dc2a2d93a5bd3f9b9ecafcad1cd", result = "The 1232896-byte boot.img of run 52757654611 (SHA256SUMS verified, check-images.py: 108 modules, PmicDxe and SpmiResetDxe absent) was accepted by the ABL and booted to the UniXNU menu: the firmware-tier image is proven end to end on the device." },
 ]
 
 [[area]]
@@ -503,22 +508,25 @@ findings = [
   "Every test image carries autoreset so a stalled boot returns to fastboot by itself; a boot that does not return is recovered by holding power.",
   "The firmware has no timeout of its own: boot 1 (2026-12-30) stayed on its crash screen until the owner held power, about nine minutes after the reboot. A firmware test is ended by hand; the rule is about three minutes, supervised.",
   "On the boot-2 image (run 52751123951) the same check passes with --absent PmicDxe: 109 modules, apriori order otherwise unchanged; the tool asserts absence in the apriori list only, since most drivers are dispatched normally and never appear in it.",
+  "On the boot-3 image (run 52757654611) check-images.py passes with --absent PmicDxe,SpmiResetDxe --present SPMI,ButtonsDxe,UFSDxe,PartitionDxe,Fat,BdsDxe,DarwinBoot,UniXNU,UniXNUDxe: 108 modules, apriori order unchanged; that is the image the menu was shown with.",
   "scripts/check-images.py verifies SHA256SUMS, parses the boot image, decompresses FVMAIN of the FD and lists every module by UI name together with the DXE apriori order, so a change to DXE.inc / APRIORI.inc is confirmed in the artifact before it is flashed. On the boot-1 image: 110 modules; the apriori list places PmicDxe before DiskIoDxe, PartitionDxe, Fat, UFSDxe and BdsDxe, which is why nothing after it ran.",
   "The on-screen debug text is enough to localise a firmware crash: the exception dump of boot 1 names the module and offset of every frame (SPMI.dll+0x3840 from PmicDxe.dll+0xD044 from DxeCore.dll) and the image file lines, so a photo of the panel is the firmware log until AdvancedLogDxe exists.",
+  "Boot 3 (2026-12-30) is the first boot that leaves the debug ring: the UniXNU menu redraws the panel and only the last eight serial lines stay visible under it, so a successful firmware boot is documented by photographing the menu and its footer; the 'UNIXNU: menu: ...' line carries the entry count, the default entry, the timeout and whether input exists (docs/evidence/e4-boot3-2026-12-30.txt).",
 ]
 completion = [
   "Each claimed milestone has a reproducible command, a matching source and image revision and an accessible result.",
 ]
 limits = [
-  "The firmware log exists only as a photo of the panel (boot 1: a 1080x1919 JPEG of a chat-app copy, cropped to the screen); the register block is partly illegible at that resolution.",
+  "The firmware log exists only as photos of the panel: boot 1 (a 1080x1919 JPEG of a chat-app copy, cropped to the screen; the register block is partly illegible), boot 2 (lower 60 % of the panel), boot 3 (the menu and eight footer lines; the dispatch lines before the menu are overwritten by the ring).",
 ]
 next_action = [
   "Before every flash: python3 scripts/check-images.py <artifact dir> --absent <UI names that must be gone> --present <UI names that must stay> and keep its JSON next to the artifact.",
   "The panel log is a ring (it wraps to the top and leaves a blank separator line): read from below the blank line downwards, then from the top edge. Photograph the whole panel in two overlapping halves; the boot-2 photo (lower 60 %) lost the lines between RscDxe and the exception.",
-  "Boot 3: photograph the whole panel in two overlapping halves within three minutes, transcribe in ring order into docs/evidence/ and this area, and note the image revision and the slot state before and after.",
+  "With a payload on rawdump the next stage bars replace the menu footer: photograph the menu within the first seconds and again after the countdown, within three minutes.",
 ]
 evidence = [
   { kind = "device", reference = "docs/evidence/e1-fastboot-getvar-2026-12-30.txt", command = "fastboot getvar all (stage E1, phone in fastboot, slot a)", revision = "fc1f4df3ac2d36c3b46c174f261968ff6f78446d", result = "Stage E1/E3 outputs are committed with serialno, chipid and socid redacted (docs/evidence/); the raw files stay on the owner's machine. adb devices prints the serial number, so command output is masked before it is logged." },
   { kind = "device", reference = "docs/evidence/e4-boot1-2026-12-30.txt", command = "fastboot reboot into boot_b, photograph the panel, hold power, volume down + power, fastboot getvar", revision = "c524ff7db1e4d088fb8be5733d934d6cd887c84d", result = "Boot 1 log transcribed from docs/evidence/e4-boot1-screen-2026-12-30.jpg: Synchronous Exception at 0xC46BD840, SPMI.dll+0x3840 from PmicDxe.dll+0xD044 from DxeCore.dll, SPMI.inf(258), PmicDxe.inf(4452), DxeMain.inf(2463). Slot b retry-count 5 when back in fastboot at 20:11:12." },
   { kind = "device", reference = "docs/evidence/e4-boot2-2026-12-30.txt", command = "fastboot reboot into boot_b, photograph the panel within three minutes, hold power, volume down + power, fastboot getvar", revision = "5231dcc7974543672b8915e8734a9bfd46f443dd", result = "Boot 2 transcribed in ring order: apriori list complete, RscDxe start failed No mapping, then Synchronous Exception at 0xBF487860 in SpmiResetDxe.pdb, synchronous external abort, FAR 0xC500008, ASSERT ArmCpuDxe CpuExceptionHandlerLib.c(438); nothing after it." },
+  { kind = "device", reference = "docs/evidence/e4-boot3-2026-12-30.txt", command = "fastboot reboot into boot_b, photograph the panel, hold power, volume down + power, fastboot getvar", revision = "a389e97373574dc2a2d93a5bd3f9b9ecafcad1cd", result = "Boot 3 transcribed: UniXNU 0.1.0 built-in configuration, four action entries, 'no boot entry found', countdown from 6 s; footer 'UNIXNU: menu: show 4 entries, default 0 exit, timeout 10000 ms, input yes, rotate 2000 ms', '[Bds] Connect ConIn failed - Not Found!!!', InstallProtocolInterface EFI_USBFN_IO_PROTOCOL; then 'Failed to Find an Operating System!' with the BMP lines of the logo. Slot b retry-count 6 when back in fastboot at 21:24:03." },
 ]

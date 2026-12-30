@@ -57,8 +57,11 @@ fastboot getvar slot-unbootable:b       # 期望变成 no；仍是 yes 就 --set
 fastboot reboot
 ```
 
-**期望**：屏幕出现 UEFI 调试文字（白字滚动），之后是 UniXNU 菜单或它报「找不到配置」——这一阶段
-`rawdump` 上还没有载荷，菜单能起来就算固件点亮成功。**拍照**存到 `evidence/<日期-序号>/`。
+**期望**（E4 启动 3 实测）：先是一屏 UEFI 调试文字快速刷过，十几秒后菜单盖上来：`UniXNU version 0.1.0`、
+`built-in configuration`、4 个动作项（Return to firmware / Restart / Power off / Tools）、粉字 `no boot entry found`、
+`Booting Return to firmware in 10 s`——这一阶段 `rawdump` 上还没有载荷，菜单能起来就算固件点亮成功。
+倒计时走完会回到固件并显示 `Failed to Find an Operating System!`，再过 10 秒自动关机；这两幕都是正常收尾，不是故障。
+**拍照**（菜单刚出现、倒计时快结束各一张）存到 `evidence/<日期-序号>/`。
 
 **固件没有超时、也没有温度管理**：画面停住不动就是固件卡住了，**3 分钟内**由你长按电源结束
 （启动 1 停在 `Synchronous Exception … SPMI.dll`，启动 2 停在 `… SpmiResetDxe.pdb`，都是驱动崩了，见 `STATE.md`）。
@@ -79,6 +82,7 @@ fastboot reboot
 - 黑屏、几秒后自己回 fastboot / 重启循环：固件在 SEC 就挂了。等 ABL 的 7 次重试耗尽自动回 fastboot，或长按电源。
 - 屏幕亮但没文字：显示 PCD 或帧缓冲地址不对。
 - 有 UEFI 文字但没菜单：看最后几行日志（UFS / FAT 相关即 ESP 问题）。
+- 菜单出现并写着 `no boot entry found`：正常，没放载荷。页脚有 `[Bds] Connect ConIn failed – Not Found!!!` 只是按键输入没接上（`PITFALLS.md` 第 37 条），不影响倒计时自动进默认项。
 - 文字停在 `Synchronous Exception at …` 加模块名：某个 DXE 驱动崩了，固件在死循环（启动 1、2）。拍照、按环形顺序读出模块名和偏移；长按电源结束。
 - 最后是 `Error: Image at … start failed: …` 但后面还有别的行：只是那一个驱动返回了错误码（启动 2 的 `RscDxe: No mapping`），固件继续往下走，不一定是故障点。
 

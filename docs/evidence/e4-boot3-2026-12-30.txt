@@ -1,0 +1,90 @@
+E4 boot 3 - Meizu 21 Note (m2468), 2026-12-30
+Firmware: uefi-m2468 b20169d5a34bbc27d9cbd9a77f3c969307530197 (PmicDxeLa and SpmiResetDxe out)
+Image:    boot.img of CI run 52757654611, 1232896 bytes,
+          sha256 aed1970aa94c7207f9d5c8112f87a0aed5ca3d69bc6e75c572d1f7e9c0fb6db5
+          SILICIUM_UEFI.fd sha256 2dac9ce61ccd7ddb040d3e7a8d9422e9d8762bfd3e855c194e388ee5ffd895d6
+          scripts/check-images.py: 108 modules, PmicDxe and SpmiResetDxe absent (SHA256SUMS verified)
+Result:   FIRMWARE MILESTONE - DXE dispatch completes, BDS runs and the UniXNU menu is drawn
+          on the panel. The firmware area moves to device-verified.
+Identity fields (serialno, chipid, socid) are redacted; the raw outputs and the uncropped
+photos stay on the owner's machine.
+
+Precheck (read-only, fastboot, 21:21:01)
+  unlocked: yes
+  current-slot: a
+  slot-successful:a yes, slot-unbootable:a no, slot-retry-count:a 6
+  slot-successful:b no, slot-unbootable:b no, slot-retry-count:b 5
+  partition-size:boot_b 0x6000000 (96 MiB) >= boot.img 1232896 bytes
+  battery-voltage 4369 mV
+
+Steps (each write confirmed by the owner in its own round)
+  1. fastboot flash boot_b boot.img
+       Sending 'boot_b' (1204 KB) OKAY, Writing 'boot_b' OKAY
+       (the 'fetch:super' line the host fastboot prints first is refused by the ABL: unknown command; harmless)
+     after:    current-slot a, slot b unbootable no, successful no, retry-count 7
+  2. fastboot --set-active=b   Setting current slot to 'b' OKAY
+     after:    current-slot b, slot b successful no, retry-count 7
+  3. fastboot reboot           21:21:59
+  The owner ended the test by holding power, then volume down + power:
+     fastboot again at 21:24:03 (2 min 04 s)
+     after:    current-slot b, slot b retry-count 6, slot a untouched (successful yes, retry-count 6)
+  Not done yet (owner's choice, needs a fresh confirmation): fastboot --set-active=a, fastboot reboot.
+
+What the panel showed (three photos, cropped to the screen)
+  Photo 1 (e4-boot3-menu-2026-12-30.jpg) and photo 2 (e4-boot3-menu-1s-2026-12-30.jpg):
+
+    UniXNU                          (logo)
+    version 0.1.0
+    built-in configuration
+
+    1  Return to firmware    action
+    2  Restart               action
+    3  Power off              action
+    4  Tools                  action
+
+    Booting Return to firmware in 6 s      (photo 1) / in 1 s (photo 2)
+    Up/Down: select entry   Enter: boot   1-9: boot   Esc: stop timer
+    no boot entry found                    (pink)
+
+    UNIXNU: menu: show 4 entries, default 0 'exit', timeout 10000 ms, input yes, rotate 2000 ms
+    Connect ConIn in first WaitForKey in Lazy ConIn mode.
+    [Bds] Connect ConIn failed - Not Found!!!
+    InstallProtocolInterface: E722B0F7-B250-42CE-8E8D-69D51012D037 BF89F390   (digits hard to read at this size)
+    UsbConfigPortsSetSimulate: UsbConfigPortsSetSimulate, event 2
+    retimer, platform: 800000
+    ssusb_phy_init_success lane: 0
+    InstallProtocolInterface: 32D2963A-FE5D-4F30-B633-6E5DC55603CC BEF6D020   (EFI_USBFN_IO_PROTOCOL, QcomPkg EFIUsbfnIo.h)
+
+    The highlighted row differs between the two photos (3, then 1): the menu rotates the
+    highlight (rotate 2000 ms). The menu redraws the panel; the lines at the bottom are the
+    last lines of the serial debug ring that were under the menu's clear rectangle.
+
+  Photo 3 (e4-boot3-no-os-2026-12-30.jpg, e4-boot3-no-os-log-2026-12-30.jpg), after the countdown:
+
+    Failed to Find an
+    Operating System!                 (warning triangle over the cleared screen)
+
+    Coloring Background to color 0x0, Status: Success
+    On Screen Notifications:
+    Bmp Support: Allocating 0x57E40 bytes of memory
+    BmpHeader->ImageOffset 0x436
+    BmpHeader->PixelWidth 0x12C
+    BmpHeader->PixelHeight 0x12C
+    BmpHeader->BitsPerPixel 0x8
+    BmpHeader->ImageSize 0x15F90
+    BmpHeader->HeaderSize 0x28
+
+Interpretation
+  - Every driver of the volume dispatched and BDS ran: no exception text anywhere on the panel,
+    and the GOP console drew the menu (SimpleFbDxe -> GraphicsConsoleDxe -> UniXNU).
+  - UniXNU started as the first boot option, found no configuration ("built-in configuration",
+    "no boot entry found"): rawdump has no payload yet, so the menu only offers its four actions
+    with entry 0 "exit" (Return to firmware) as default and a 10 s timeout. Expected at this stage.
+  - No input device: "[Bds] Connect ConIn failed - Not Found!!!" means the keypad device path
+    did not connect. "input yes" only says a Simple Text In protocol exists (the serial one).
+    ButtonsDxe ran without crashing but does not deliver keys on this image; volume keys
+    cannot drive the menu yet.
+  - "Return to firmware" hands control back to BDS, which has no bootable OS:
+    PlatformBootManagerUnableToBoot paints the "Failed to Find an Operating System!" logo
+    (300 x 300, 8 bpp BMP) and then shuts the phone down after a 10 s stall.
+  - The USB function stack runs (EFI_USBFN_IO_PROTOCOL installed last).

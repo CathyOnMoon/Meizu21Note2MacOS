@@ -3,7 +3,7 @@
 > **Meizu 21 Note（m2468，M468Q，骁龙 8 Gen 2 / SM8550）原生运行 macOS 27.3 的 UniXNU 移植。**
 > 目标：能登录 Apple 账户、使用 App Store 的桌面 macOS；Flyme 原样保留在槽位 a，双系统共存。
 >
-> **Current status: stage E4 — the firmware runs on the device. Boot 1 (2026-12-30) crashed in the vendor PMIC driver; boot 2, with that driver dropped, ran the whole ordered driver list (UFS, partition, FAT, USB, buttons, display, BDS) and stopped at a debug probe that touched the unconfigured SPMI arbiter. The third image drops the probe; boot 3 is next. See [docs/STATE.md](docs/STATE.md) (中文).**
+> **Current status: the firmware is alive on the device (stage E4, 2026-12-30). Boot 1 crashed in the vendor PMIC driver, boot 2 stopped at a debug probe — both because the ABL hands over an unconfigured SPMI arbiter — and boot 3, with both out of the image, runs every driver and BDS and shows the UniXNU menu on the panel (built-in configuration, `no boot entry found`: no payload on rawdump yet; the menu has no key input yet). Next: the kernel tier and the rawdump payload. See [docs/STATE.md](docs/STATE.md) (中文).**
 > Only `boot_b` and the slot metadata have ever been written; `boot_a` and every boot-chain partition are untouched, Flyme is the daily system on slot a.
 
 这是 **UniXNU** 生态里的一个「格式 2」设备仓库：`board.toml` 描述板子，UniXNU 的构建驱动
@@ -78,9 +78,9 @@ scripts/make-images.sh --uefi ../uefi-m2468 --kernel --init-data   # + esp.img +
 
 | 阶段 | 内容 | 状态 |
 |---|---|---|
-| 0 | 仓库、固件板级包、CI | ✅ 进行中（本仓库） |
-| 1 | 固件点亮屏幕：UEFI 文字 / UniXNU 菜单 | 🔶 启动 2：整张驱动启动顺序表跑完（UFS / 分区 / FAT / USB / 按键 / 显示 / BDS），停在一个调试探针上；启动 3 去掉它 |
-| 2 | DarwinBoot → XNU 内核入口（自动复位验证） | ⏳ |
+| 0 | 仓库、固件板级包、CI | ✅ 固件档 CI 三轮通过 |
+| 1 | 固件点亮屏幕：UEFI 文字 / UniXNU 菜单 | ✅ 启动 3（2026-12-30）：UEFI 跑完全部驱动和 BDS，**UniXNU 菜单显示在屏幕上**。内置配置 + `no boot entry found`（rawdump 上还没有载荷）；按键输入暂未接通，菜单靠倒计时进默认项 |
+| 2 | DarwinBoot → XNU 内核入口（自动复位验证） | ⏳ 下一步：内核档 CI（先设仓库 secret `UNIXNU_UNIQUE_CHIP_ID`）+ `rawdump` 载荷 |
 | 3 | 显示（复用 bootloader 帧缓冲）、触控（Goodix Berlin） | ⏳ |
 | 4 | GPU（Adreno 740 + NativeMetal）、Wi-Fi/蓝牙、音频、电源 | ⏳ |
 | 5 | 持久化根卷（分区方案待定）、Apple 账户 / App Store | ⏳ |
