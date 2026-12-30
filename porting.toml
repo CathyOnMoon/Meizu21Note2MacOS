@@ -493,7 +493,7 @@ evidence = [
 id = "diagnostics"
 status = "planned"
 components = []
-paths = ["docs/**", "evidence/**", "scripts/check-*", "scripts/read-*", "unixnu.lock"]
+paths = ["docs/**", "evidence/**", "scripts/check-*", "scripts/read-*", "scripts/inspect-*", "unixnu.lock"]
 inputs = [
   "Firmware log: on-screen debug text through FrameBufferSerialPortLib; QR export through AdvancedLogDxe and the Tools menu once the Advanced Logger is integrated.",
   "Kernel: stage bars, the panic screen and the entry-probe reset of the payload step; autoreset bounds every test boot.",
@@ -504,12 +504,13 @@ configuration = [
 ]
 procedure = [
   "Create evidence/<boot-id>/ for every boot: photos, the exported firmware log, the image revision and the kernel arguments (docs/STATE.md).",
+  "python3 scripts/inspect-module.py <artifact dir> <module name> [--pe-strings]: sections, DEPEX and strings of one module of the downloaded boot.img, offline.",
 ]
 findings = [
   "Every test image carries autoreset so a stalled boot returns to fastboot by itself; a boot that does not return is recovered by holding power.",
   "The firmware has no timeout of its own: boot 1 (2026-12-30) stayed on its crash screen until the owner held power, about nine minutes after the reboot. A firmware test is ended by hand; the rule is about three minutes, supervised.",
   "On the boot-2 image (run 52751123951) the same check passes with --absent PmicDxe: 109 modules, apriori order otherwise unchanged; the tool asserts absence in the apriori list only, since most drivers are dispatched normally and never appear in it.",
-  "The prebuilt vendor drivers can be inspected offline in the artifact: the FFS sections of a module (DXE_DEPEX opcodes with their GUIDs, UI name, PE32 strings) are read from the decompressed FD without a device run. On 2026-12-30 this identified why the menu has no key input - ButtonsDxe depends on two protocols that only PmicDxeLa installs and reads the keys from the PMIC SDAM over SPMI - before any further boot was attempted.",
+  "scripts/inspect-module.py inspects the prebuilt vendor drivers offline in the artifact: the FFS sections of a module (DXE_DEPEX opcodes with their GUIDs, UI name, PE32 strings; example: python3 scripts/inspect-module.py images/firmware-run5 ButtonsDxe --pe-strings) are read from the decompressed FD without a device run. On 2026-12-30 this identified why the menu has no key input - ButtonsDxe depends on two protocols that only PmicDxeLa installs and reads the keys from the PMIC SDAM over SPMI - before any further boot was attempted.",
   "On the boot-3 image (run 52757654611) check-images.py passes with --absent PmicDxe,SpmiResetDxe --present SPMI,ButtonsDxe,UFSDxe,PartitionDxe,Fat,BdsDxe,DarwinBoot,UniXNU,UniXNUDxe: 108 modules, apriori order unchanged; that is the image the menu was shown with.",
   "scripts/check-images.py verifies SHA256SUMS, parses the boot image, decompresses FVMAIN of the FD and lists every module by UI name together with the DXE apriori order, so a change to DXE.inc / APRIORI.inc is confirmed in the artifact before it is flashed. On the boot-1 image: 110 modules; the apriori list places PmicDxe before DiskIoDxe, PartitionDxe, Fat, UFSDxe and BdsDxe, which is why nothing after it ran.",
   "The on-screen debug text is enough to localise a firmware crash: the exception dump of boot 1 names the module and offset of every frame (SPMI.dll+0x3840 from PmicDxe.dll+0xD044 from DxeCore.dll) and the image file lines, so a photo of the panel is the firmware log until AdvancedLogDxe exists.",
