@@ -187,16 +187,24 @@ artwork-display-gamut = "sRGB"
 
 [adt.defaults.u32]
 sleep-disabled = 1
+# No Apple PMGR or SEP: report a virtual platform, so AMFI does not wait for an ApplePMGRNub.
 vmm-present = 1
-kern.maxvnodes = 32768
+# The kernel is built with CONFIG_VNODES=1024 (xsmall), so desiredvnodes clips to 1024; XNU reads
+# this value before it clips. A quoted dotted key: unquoted, TOML makes a child table "kern".
+"kern.maxvnodes" = 32768
 
 [adt.chosen.u32]
 kernel-ctrr-to-be-enabled = 0
 
-[adt.buttons]
+# Property tables by type: [adt.buttons.string], [adt.buttons.strings], [adt.buttons.u32].
+[adt.buttons.string]
 compatible = "buttons"
 device_type = "buttons"
+
+[adt.buttons.strings]
 button-names = ["hold", "voldown", "volup"]
+
+[adt.buttons.u32]
 home-button-type = 2
 
 [package]

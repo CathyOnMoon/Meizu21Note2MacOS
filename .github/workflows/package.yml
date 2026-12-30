@@ -72,10 +72,12 @@ jobs:
           import os, tomllib
           from pathlib import Path
           pins = tomllib.loads(Path('device/configs/companion-pins.toml').read_text())['companion']
+          feeds = tomllib.loads(Path('device/feeds.toml').read_text())['source']
           tier = os.environ['TIER']
           with open(os.environ['GITHUB_OUTPUT'], 'a') as out:
               out.write('unixnu_commit=' + (os.environ['INPUT_UNIXNU_REF'] or pins['unixnu']['commit']) + '\n')
               out.write('nativemetal_commit=' + pins['nativemetal']['commit'] + '\n')
+              out.write('soc_commit=' + next(f['commit'] for f in feeds if f['kind'] == 'soc') + '\n')
               out.write('uefi_commit=' + (os.environ['INPUT_UEFI_REF'] or pins['uefi']['commit']) + '\n')
               out.write('with_kernel=' + ('true' if tier == 'kernel' else 'false') + '\n')
               out.write('work_dir=UniXNU/out/m2468/macos-27.3-26C5035r/m2468_macos\n')
@@ -92,6 +94,14 @@ jobs:
           repository: UniXNU/NativeMetal
           ref: ${{ steps.pins.outputs.nativemetal_commit }}
           path: NativeMetal
+      # The SoC feed's dts directory for the board host checks (scripts/check-adt.py compiles the
+      # hardware DTS with it); the kernel step fetches the feed again under UniXNU/out/feeds.
+      - uses: actions/checkout@v4
+        with:
+          repository: UniXNU/UniXNU-sm8550-common
+          ref: ${{ steps.pins.outputs.soc_commit }}
+          path: UniXNU-sm8550-common
+          sparse-checkout: dts
       # The firmware checkout: the submodules it needs are listed in board.toml [firmware]
       # and initialized by "unixnu build firmware" (depth 1).
       - uses: actions/checkout@v4
@@ -221,11 +231,14 @@ jobs:
               raise SystemExit('No saved seed. Select init_data for a FIRST installation.')
           PY
 
-      - name: board hooks link check
-        # The hooks must be strong definitions: weak ones leave chained-fixup imports that XnuPrelink
-        # refuses after the 25-minute kernel build. This takes seconds.
-        if: steps.pins.outputs.with_kernel == 'true' && hashFiles('device/scripts/check-board-hooks-link.py') != ''
-        run: python3 device/scripts/check-board-hooks-link.py
+      - name: board host checks
+        # Seconds each, before the 25-minute kernel build: the hooks archive must leave the kernel
+        # without chained-fixup imports (run 52790965819), and board.toml [adt] with the hardware
+        # DTS must generate the payload's device tree (run 52797598267).
+        if: steps.pins.outputs.with_kernel == 'true'
+        run: |
+          python3 device/scripts/check-board-hooks-link.py
+          python3 device/scripts/check-adt.py --as-checked-out
 
       - name: images
         working-directory: device
