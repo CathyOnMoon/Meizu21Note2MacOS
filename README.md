@@ -3,7 +3,7 @@
 > **Meizu 21 Note（m2468，M468Q，骁龙 8 Gen 2 / SM8550）原生运行 macOS 27.3 的 UniXNU 移植。**
 > 目标：能登录 Apple 账户、使用 App Store 的桌面 macOS；Flyme 原样保留在槽位 a，双系统共存。
 >
-> **Current status: stage 0 — repository assembled, nothing built or booted on the device yet.**
+> **Current status: stage 1 — the firmware-only boot image builds in CI ([run 52681280841](https://github.com/CathyOnMoon/Meizu21Note2MacOS/actions/runs/52681280841)); nothing has run on the device yet.**
 > Nothing on this phone has been written to. See [docs/STATE.md](docs/STATE.md)（中文）/ [State](docs/STATE.md).
 
 这是 **UniXNU** 生态里的一个「格式 2」设备仓库：`board.toml` 描述板子，UniXNU 的构建驱动
