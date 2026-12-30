@@ -267,6 +267,8 @@ jobs:
             ${{ steps.pins.outputs.work_dir }}/runtime/inputs.json
 
       - name: firmware log
+        # kernel/ holds the prelink records: kernel.macho.json, or kernel.macho.failed.json with the
+        # unresolved references when pairing is incomplete.
         if: always()
         uses: actions/upload-artifact@v4
         with:
@@ -275,6 +277,7 @@ jobs:
           if-no-files-found: ignore
           path: |
             ${{ steps.pins.outputs.work_dir }}/logs/
+            ${{ steps.pins.outputs.work_dir }}/kernel/*.json
 
       - name: images
         uses: actions/upload-artifact@v4
