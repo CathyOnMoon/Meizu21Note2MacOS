@@ -1,0 +1,72 @@
+# Agent guide — Meizu21Note2MacOS
+
+This repository owns the board description (`board.toml`), the board device tree, the
+component selection, the kernel configuration, the packaging scripts and the porting record
+of the Meizu 21 Note (m2468) macOS 27.3 port. The firmware platform lives in `uefi-m2468`.
+
+## Read first
+
+| Task | Required reading |
+| --- | --- |
+| Every change | This file, `README.md`, `docs/STATE.md`, `docs/PITFALLS.md`, `porting.toml` |
+| Touching the phone | `docs/FLASHING.md`, `docs/RISK.md` — in full, every time |
+| UniXNU configuration | [Port a device](https://unixnu.com/porting/steps), [device repository](https://unixnu.com/porting/device-repository), [configuration](https://unixnu.com/reference/configuration), [macOS profile](https://unixnu.com/porting/macos) |
+| Firmware | `uefi-m2468/Platforms/Meizu/m2468Pkg/PORTING.md`, [UEFI firmware](https://unixnu.com/porting/uefi-firmware) |
+| A subsystem | The matching page under [porting guides](https://unixnu.com/porting/), the component catalog, and the same area of `UniXNU-sheng` (same SoC) |
+| Records | [Porting records](https://unixnu.com/porting/records) |
+
+## Hard rules
+
+1. **The phone keeps Flyme.** Only two partitions may ever be written: `boot_b` and
+   `rawdump`. Never write, format, erase or resize `boot_a`, `vendor_boot*`, `dtbo*`,
+   `init_boot*`, `super`, `metadata`, `userdata`, `modem*`, `xbl*`, `abl`, `tz`, `persist`,
+   `fsc`/`fsg`, `modemst*`, `misc`, `recovery*`. A procedure that needs one of them is a
+   decision for the owner, never an agent's call.
+2. **Every write to the device is confirmed by the owner first.** Present the exact command,
+   the slot the phone is on, the partition size and the image size; wait for the answer. Do not
+   chain a flash with a reset or a reboot in one step. After any test, return the phone to
+   slot a (`fastboot --set-active=a`) before anything else.
+3. **Test images come back by themselves.** Every kernel payload carries `autoreset=<seconds>`
+   until the owner removes it; the firmware has the Gunyah watchdog disabled and no auto-reset
+   of its own, so a firmware that stalls is ended by holding power.
+4. **Nothing Apple, nothing personal.** No Apple system file, no firmware extracted from a
+   phone, no chipid, serial number or platform seed is committed. The IPSW is downloaded at
+   build time; the seed is a CI secret or a local environment variable.
+5. **Evidence before claims.** A hardware value comes from a named source (the mainline DTS of
+   this phone, the Meizu 20 port's record, a measurement in `evidence/<boot-id>/`) and the
+   source is quoted where the value stands. Observations made on the Meizu 20 are inherited,
+   not verified here, until this phone shows the same. Record in `porting.toml` what was run,
+   with which revision, and what was seen; a status never rises above its evidence.
+6. **`scripts/package.sh` is fixed.** It is the unchanged copy of `UniXNU/templates/package.sh`;
+   a board changes `board.toml`, never the script. The Meizu two-part image layout lives in
+   `scripts/make-images.sh`.
+7. **Arrays replace.** In `board.toml` an array (`kernel.archives`, `components.include`,
+   `payload.kernel_args`, `config_fragments`, `patch_series`) replaces the profile's array:
+   keep the complete lists.
+
+## Working on the port
+
+- Resolve and inspect before building: `./unixnu status -D ../Meizu21Note2MacOS` and
+  `./unixnu tree -D ../Meizu21Note2MacOS` from the UniXNU checkout (Python ≥ 3.11).
+- Check the record: `python3 scripts/porting-record.py check --device ../Meizu21Note2MacOS`
+  from the UniXNU checkout, after every change to `porting.toml`, `board.toml` or an owned path.
+- Build images with `scripts/make-images.sh` (see `README.md`); build in CI unless a local
+  build is needed to diagnose.
+- Each boot gets `evidence/<boot-id>/`: photos, the exported firmware log, the image and source
+  revisions, the kernel arguments, the result. Then update the matching area of `porting.toml`
+  and `docs/STATE.md`.
+- Sources of this board: `leluo123/m2468-mainline` (hardware), `leluo123/m2468-uefi` and
+  `RiverKawa271828/uefi-m2381` (firmware), `RiverKawa271828/UniXNU-m2381` (Meizu ABL behaviour
+  under UniXNU), `UniXNU/UniXNU-sheng` (same SoC, macOS 27.3).
+
+## What not to do
+
+- Do not run `scripts/package.sh` output straight to the phone: `unixnu release` packs the
+  payload into `boot.img`, which this bootloader ignores and `boot_b` cannot hold. Use the
+  images under `images/`.
+- Do not put a device tree on the ESP. The UEFI prefers a DTB it finds there over its own and
+  the boot dies with a black screen (leluo123 pitfall 1).
+- Do not edit `unixnu.toml` on a flashed ESP through its 8.3 short name; the long file name is
+  destroyed and the menu loses the whole configuration (Meizu 20 finding).
+- Do not flash with the battery below 50 %, and do not trust a flash's "OKAY" as proof: read the
+  image back or verify the size and hash before rebooting.

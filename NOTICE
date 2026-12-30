@@ -1,0 +1,21 @@
+Meizu21Note2MacOS
+Copyright (c) 2026, Meizu21Note2MacOS contributors.
+SPDX-License-Identifier: BSD-2-Clause-Patent
+
+This repository contains no Apple software and no firmware extracted from a phone.
+The macOS restore image (IPSW) is downloaded from Apple's servers at build time;
+the vendor DXE drivers of the firmware come from Project-Silicium/Device-Binaries.
+
+Sources this repository draws on, with their licenses:
+
+  UniXNU/UniXNU                      BSD-2-Clause-Patent  framework, profiles, scripts/package.sh
+  UniXNU/UniXNU-sheng                BSD-2-Clause-Patent  board values of the same SoC
+  UniXNU/UniXNU-sm8550-common        BSD-2-Clause-Patent  SoC profile (soc.toml, sm8550.dtsi)
+  UniXNU/uefi-sheng                  BSD-2-Clause-Patent  Mu-Silicium fork the firmware repository starts from
+  RiverKawa271828/uefi-m2381        BSD-2-Clause-Patent  Meizu 20 board package (uefi-m2468 skeleton)
+  RiverKawa271828/UniXNU-m2381      BSD-2-Clause-Patent  Meizu 20 UniXNU port (ABL findings)
+  leluo123/m2468-uefi               BSD-2-Clause-Patent  Meizu 21 Note board package (SpmiResetDxe, boot config)
+  leluo123/m2468-mainline           GPL-2.0-only (kernel and DTS parts)  hardware facts of m2468; its
+                                     device tree blob is fetched at build time, not committed
+  Project-Silicium/Mu-Silicium      BSD-2-Clause-Patent  UEFI platform base
+  microsoft/mu_basecore, mu_plus    BSD-2-Clause-Patent  edk2 base

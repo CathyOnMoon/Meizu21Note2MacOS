@@ -1,0 +1,19 @@
+# Kernel configuration of the macOS 27.3 profile: CONFIG_XNU_<NAME> becomes XNU_<NAME> for the
+# kernel build script. y and n are 1 and 0, a quoted string or a number is passed through, {tree}
+# is the build tree. Fragments merged before this file: arch:configs/common.config (source
+# corecrypto-14 and pthread, device-tree platform expert, ArmCpu, native timer and PAN) and
+# os:configs/macos.config.
+# Hybrid page tables: 16 KiB CPU pages (4 KiB GPU SMMU pages come with the GPU components).
+CONFIG_XNU_ARM64_16K_PAGES=y
+# 16 KiB pages verify 16 KiB code-signature hashes directly; no 4 KiB derived hash cache.
+CONFIG_XNU_NATIVE_CS_HASH_CACHE=n
+# The source corecrypto-14 bootstrap; the XNU link force-loads the archive the board builds.
+CONFIG_XNU_CRYPTO_BOOTSTRAP="source"
+CONFIG_XNU_DT_PANIC_REGION=y
+CONFIG_XNU_ARMVIRT_PLATFORM=n
+CONFIG_XNU_ARM_DT_PLATFORM=y
+CONFIG_XNU_ARMCPU=y
+CONFIG_XNU_KERNEL_CHAINED_FIXUPS=y
+# The IOKit side of the GOP framebuffer path; the display archive itself is embedded by the
+# board display builder (kernel.embedded_components) once the panel path is brought up.
+CONFIG_XNU_NATIVE_LEGACY_DISPLAY=y

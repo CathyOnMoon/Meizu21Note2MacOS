@@ -1,0 +1,104 @@
+# Meizu21Note2MacOS
+
+> **Meizu 21 Note（m2468，M468Q，骁龙 8 Gen 2 / SM8550）原生运行 macOS 27.3 的 UniXNU 移植。**
+> 目标：能登录 Apple 账户、使用 App Store 的桌面 macOS；Flyme 原样保留在槽位 a，双系统共存。
+>
+> **Current status: stage 0 — repository assembled, nothing built or booted on the device yet.**
+> Nothing on this phone has been written to. See [docs/STATE.md](docs/STATE.md)（中文）/ [State](docs/STATE.md).
+
+这是 **UniXNU** 生态里的一个「格式 2」设备仓库：`board.toml` 描述板子，UniXNU 的构建驱动
+把三层配置（arm64e 架构 → SM8550 芯片 → macOS 27.3 系统）和本仓库叠加，编出 UEFI 固件、
+XNU 内核和启动镜像。固件在配套仓库 `uefi-m2468`（本仓库所有者名下的 fork，基于
+[UniXNU/uefi-sheng](https://github.com/UniXNU/uefi-sheng)，提交钉在 `configs/companion-pins.toml`）。
+
+同芯片的小米平板 6S Pro（`UniXNU-sheng`）已有完整可用的 macOS 27.3 实现，本仓库的芯片级
+做法全部向它对齐；板级事实来自魅族 20 的 UEFI/UniXNU 移植（RiverKawa271828）和本机的
+主线 Linux 移植（leluo123）。
+
+## 为什么是「两段式」启动
+
+魅族的 ABL（Android 引导程序）有几条硬约束（魅族 20 上逆向并实测，21 Note 预期一致，待验证）：
+
+- `fastboot boot` 被裁掉，测试镜像**只能刷进分区**；
+- ABL 完全忽略 boot 镜像里的 ramdisk，解压后的内核上限约 83.5 MiB；
+- ABL 自己给内核传设备树，boot 镜像里不能追加 DTB；
+- 同槽位连续失败 7 次会自动掉回 fastboot，`fastboot --set-active=a` 随时回 Flyme。
+
+所以镜像分成两个文件，各写一个分区：
+
+```
+boot_b   (约 1 MiB)   boot.img   = Android boot v4 [ gzip(BootShim + UEFI 固件 3 MiB) ]
+rawdump  (ESP)        esp.img    = FAT 卷：EFI/UniXNU/unixnu.toml + Payloads/kernel.macho 等
+```
+
+上电：ABL → boot_b 里的 UEFI（点亮屏幕、唤醒 UFS）→ UniXNU 菜单（在 rawdump 上找到配置）
+→ DarwinBoot 加载 XNU → macOS。**`boot_a`、`vendor_boot`、`super`、`userdata` 等一律不碰**，
+所以 Flyme 不受影响；固件启动失败只是白跑一趟，手机会自己回 fastboot。
+
+## 仓库结构
+
+| 路径 | 内容 |
+|---|---|
+| `board.toml` | 板子描述：三层配置选择、内核归档顺序、固件入口、启动镜像形状、内核参数 |
+| `feeds.toml` | 芯片共享仓库 `UniXNU-sm8550-common` 的钉住提交 |
+| `configs/m2468_macos_defconfig` | 内核 CONFIG（16 KiB 页、源码 corecrypto、设备树平台 expert…） |
+| `configs/companion-pins.toml` | CI 检出的 UniXNU / NativeMetal / uefi-m2468 提交 |
+| `dts/m2468.dts` | 板级设备树 → 生成 XNU 读的 ADT（CPU 拓扑、内存、UFS、splash 帧缓冲） |
+| `porting.toml` | 13 个领域的移植记录（状态、输入、证据），UniXNU 设备目录读取它 |
+| `scripts/package.sh` | UniXNU 规定的固定打包脚本（不可修改） |
+| `scripts/make-images.sh` | 本机的两段式镜像：固件 + 空载荷 boot.img；`--kernel` 再加内核与 esp.img |
+| `scripts/fetch-m2468-fdtblob.py` | 固件预检：按 sha256 拉取 UEFI 用的板级 DTB |
+| `.github/workflows/package.yml` | GitHub Actions 云端编译（`firmware` / `kernel` 两档） |
+| `docs/` | [硬件清单](docs/HARDWARE.md) · [坑](docs/PITFALLS.md) · [刷写](docs/FLASHING.md) · [风险](docs/RISK.md) · [状态](docs/STATE.md) |
+
+## 构建
+
+### GitHub Actions（推荐）
+
+仓库 → Actions → **images** → Run workflow，`tier` 选 `firmware`（默认，约 15 分钟：UEFI 固件 + boot.img）
+或 `kernel`（加 macOS 内核与 esp.img，需下载 XNU 源码与 IPSW）。产物保留 3 天，下载后请删除运行记录。
+平台种子放仓库 Secret `UNIXNU_UNIQUE_CHIP_ID`（8 位十六进制，来自你手机的 chipid，**不要提交进仓库**）。
+
+### 本机（macOS，Homebrew `llvm lld dtc mtools`，Python ≥ 3.11）
+
+```sh
+git clone https://github.com/UniXNU/UniXNU.git
+git clone <本仓库> Meizu21Note2MacOS
+git clone <uefi-m2468 的 fork> uefi-m2468
+cd Meizu21Note2MacOS
+scripts/make-images.sh --dry-run --uefi ../uefi-m2468
+scripts/make-images.sh --uefi ../uefi-m2468                 # boot.img + SILICIUM_UEFI.fd
+scripts/make-images.sh --uefi ../uefi-m2468 --kernel --init-data   # + esp.img + kernel.macho
+```
+
+输出在 `../UniXNU/out/m2468/macos-27.3-26C5035r/m2468_macos/images/`，附 `SHA256SUMS`。
+刷写步骤与红线见 [docs/FLASHING.md](docs/FLASHING.md)。
+
+## 路线图
+
+| 阶段 | 内容 | 状态 |
+|---|---|---|
+| 0 | 仓库、固件板级包、CI | ✅ 进行中（本仓库） |
+| 1 | 固件点亮屏幕：UEFI 文字 / UniXNU 菜单 | ⏳ 等首次真机 |
+| 2 | DarwinBoot → XNU 内核入口（自动复位验证） | ⏳ |
+| 3 | 显示（复用 bootloader 帧缓冲）、触控（Goodix Berlin） | ⏳ |
+| 4 | GPU（Adreno 740 + NativeMetal）、Wi-Fi/蓝牙、音频、电源 | ⏳ |
+| 5 | 持久化根卷（分区方案待定）、Apple 账户 / App Store | ⏳ |
+
+## 不包含什么
+
+- 任何 Apple 系统文件（IPSW 由构建时从 Apple 服务器下载）、任何从手机提取的固件；
+- 设备身份：chipid / 序列号 / 平台种子不进仓库；
+- 任何刷写自动化：每一条写分区的命令都要人工确认（见 `AGENTS.md`）。
+
+## 致谢
+
+[UniXNU](https://github.com/UniXNU)（框架、`UniXNU-sheng` 同芯片 macOS 参考）·
+[Project-Silicium/Mu-Silicium](https://github.com/Project-Silicium/Mu-Silicium) 与
+[Project Mu](https://microsoft.github.io/mu/)（UEFI 基座）·
+[RiverKawa271828](https://github.com/RiverKawa271828)（魅族 20 的 UEFI 与 UniXNU 移植，魅族 ABL 的事实来自它）·
+[leluo123](https://github.com/leluo123)（魅族 21 Note 的 UEFI 与主线 Linux 移植，面板 / 触摸 / 分区事实来自它）。
+
+## License
+
+BSD-2-Clause-Patent，见 [LICENSE](LICENSE)；来源与许可见 [NOTICE](NOTICE)。

@@ -1,0 +1,280 @@
+name: images
+
+# Images of the Meizu 21 Note, built with the UniXNU resolver (docs/porting/packaging.md).
+#
+#   tier "firmware" (default): the UEFI firmware and boot.img (BootShim + FD, about 1 MiB).
+#     Enough for the first two bring-up stages on the phone (UEFI text, UniXNU menu).
+#   tier "kernel": additionally the macOS 27.3 kernel and the payload FAT volume (esp.img),
+#     which goes to the rawdump partition. Needs the XNU source and the IPSW; takes longer.
+#
+# The images serve one device: the platform seed comes from the input or the repository
+# secret UNIXNU_UNIQUE_CHIP_ID (never committed). Download the artifacts, then delete the run:
+# they are boot images of a single phone and are not kept.
+# Secrets: UNIXNU_UNIQUE_CHIP_ID (8 hex digits, optional), UNIXNU_LAB_PASSWORD (password of the
+# local account of a new Data seed; "password" when unset, change it after the first login).
+
+on:
+  workflow_dispatch:
+    inputs:
+      tier:
+        description: "firmware: UEFI FD + boot.img; kernel: + macOS kernel and esp.img"
+        type: choice
+        options: ["firmware", "kernel"]
+        default: "firmware"
+      unixnu_ref:
+        description: "UniXNU core ref (empty: the commit pinned in configs/companion-pins.toml)"
+        type: string
+        default: ""
+      uefi_ref:
+        description: "uefi-m2468 ref (empty: the commit pinned in configs/companion-pins.toml)"
+        type: string
+        default: ""
+      init_data:
+        description: "kernel tier: create a NEW installation Data seed if no saved seed exists"
+        type: boolean
+        default: true
+      data_size_gib:
+        description: "kernel tier: Data volume size in GiB (empty: board.toml default)"
+        type: string
+        default: ""
+      unique_chip_id:
+        description: "Optional 8-hex-digit platform seed (empty: secret UNIXNU_UNIQUE_CHIP_ID, else 00000001)"
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency:
+  group: images-${{ github.ref }}-${{ inputs.tier }}
+  cancel-in-progress: true
+
+jobs:
+  images:
+    runs-on: macos-26
+    timeout-minutes: 360
+    env:
+      HOMEBREW_NO_AUTO_UPDATE: 1
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: device
+          submodules: recursive
+
+      - name: read the companion pins
+        id: pins
+        env:
+          INPUT_UNIXNU_REF: ${{ inputs.unixnu_ref }}
+          INPUT_UEFI_REF: ${{ inputs.uefi_ref }}
+          TIER: ${{ inputs.tier }}
+        run: |
+          python3 - <<'PY'
+          import os, tomllib
+          from pathlib import Path
+          pins = tomllib.loads(Path('device/configs/companion-pins.toml').read_text())['companion']
+          tier = os.environ['TIER']
+          with open(os.environ['GITHUB_OUTPUT'], 'a') as out:
+              out.write('unixnu_commit=' + (os.environ['INPUT_UNIXNU_REF'] or pins['unixnu']['commit']) + '\n')
+              out.write('nativemetal_commit=' + pins['nativemetal']['commit'] + '\n')
+              out.write('uefi_commit=' + (os.environ['INPUT_UEFI_REF'] or pins['uefi']['commit']) + '\n')
+              out.write('with_kernel=' + ('true' if tier == 'kernel' else 'false') + '\n')
+              out.write('work_dir=UniXNU/out/m2468/macos-27.3-26C5035r/m2468_macos\n')
+          PY
+
+      - uses: actions/checkout@v4
+        with:
+          repository: UniXNU/UniXNU
+          ref: ${{ steps.pins.outputs.unixnu_commit }}
+          path: UniXNU
+          submodules: recursive
+      - uses: actions/checkout@v4
+        with:
+          repository: UniXNU/NativeMetal
+          ref: ${{ steps.pins.outputs.nativemetal_commit }}
+          path: NativeMetal
+      # The firmware checkout: the submodules it needs are listed in board.toml [firmware]
+      # and initialized by "unixnu build firmware" (depth 1).
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ github.repository_owner }}/uefi-m2468
+          ref: ${{ steps.pins.outputs.uefi_commit }}
+          path: uefi-m2468
+
+      - name: select Xcode
+        run: |
+          XCODE_DEV=""
+          if [ -d "/Applications/Xcode_26.6.app/Contents/Developer" ]; then
+            XCODE_DEV="/Applications/Xcode_26.6.app/Contents/Developer"
+          else
+            LATEST_26=$(ls -d /Applications/Xcode_26.*.app 2>/dev/null | sort -V | tail -n 1 || true)
+            if [ -n "$LATEST_26" ] && [ -d "$LATEST_26/Contents/Developer" ]; then
+              XCODE_DEV="$LATEST_26/Contents/Developer"
+            elif [ -d "/Applications/Xcode.app/Contents/Developer" ]; then
+              XCODE_DEV="/Applications/Xcode.app/Contents/Developer"
+            fi
+          fi
+          [ -n "$XCODE_DEV" ] || { echo "No usable Xcode installation found under /Applications" >&2; exit 1; }
+          echo "DEVELOPER_DIR=$XCODE_DEV" >> "$GITHUB_ENV"
+          DEVELOPER_DIR="$XCODE_DEV" xcodebuild -version
+
+      - name: tools
+        run: |
+          brew install dtc llvm lld cmake mtools ninja bison pkgconf unifdef zstd
+          if [ "${{ steps.pins.outputs.with_kernel }}" = true ]; then
+            brew install rustup blacktop/tap/ipsw openssl@3 glslang
+          fi
+          LLVM_PREFIX=$(brew --prefix llvm)
+          LLD_PREFIX=$(brew --prefix lld)
+          BISON_PREFIX=$(brew --prefix bison)
+          # Keep Homebrew llvm OFF PATH so Xcode clang compiles XNU and macOS targets cleanly.
+          {
+            echo "$HOME/.cargo/bin"
+            echo "$BISON_PREFIX/bin"
+          } >> "$GITHUB_PATH"
+          TOOLCHAIN_DIR="$(pwd)/uefi-toolchain"
+          mkdir -p "$TOOLCHAIN_DIR"
+          for name in clang llvm-lib llvm-rc llvm-nm llvm-objcopy; do
+            ln -sf "$LLVM_PREFIX/bin/$name" "$TOOLCHAIN_DIR/$name"
+          done
+          ln -sf "$LLD_PREFIX/bin/lld-link" "$TOOLCHAIN_DIR/lld-link"
+          echo "CLANG_BIN=$TOOLCHAIN_DIR" >> "$GITHUB_ENV"
+          echo "NATIVE_METAL_DIR=$(pwd)/NativeMetal" >> "$GITHUB_ENV"
+          echo "UNIXNU_NATIVEMETAL_DIR=$(pwd)/NativeMetal" >> "$GITHUB_ENV"
+
+          if [ "${{ steps.pins.outputs.with_kernel }}" = true ]; then
+            RUST_CHANNEL="stable"
+            if [ -f "NativeMetal/rust-toolchain.toml" ]; then
+              PARSED=$(python3 - <<'PY'
+          import tomllib
+          from pathlib import Path
+          tc = tomllib.loads(Path('NativeMetal/rust-toolchain.toml').read_text()).get('toolchain', {})
+          print(tc.get('channel', 'stable'))
+          PY
+              )
+              [ -n "$PARSED" ] && RUST_CHANNEL="$PARSED"
+            fi
+            rustup toolchain install "$RUST_CHANNEL" --profile minimal --component rust-src
+            rustup default "$RUST_CHANNEL"
+          fi
+
+          # Fail fast, naming any missing tool, before starting the build.
+          ok=1
+          for t in clang make git python3; do
+            command -v "$t" >/dev/null || { echo "missing tool: $t"; ok=0; }
+          done
+          for t in lld-link llvm-lib llvm-rc llvm-nm llvm-objcopy; do
+            [ -x "$TOOLCHAIN_DIR/$t" ] || { echo "missing LLVM tool: $t"; ok=0; }
+          done
+          if [ "${{ steps.pins.outputs.with_kernel }}" = true ]; then
+            for t in xcodebuild ninja cmake dtc fdtget fdtput aea compression_tool mformat mcopy ipsw unifdef zstd; do
+              command -v "$t" >/dev/null || { echo "missing tool: $t"; ok=0; }
+            done
+          fi
+          [ "$ok" = 1 ]
+
+      - name: platform seed
+        id: seed-key
+        env:
+          INPUT_SEED: ${{ inputs.unique_chip_id }}
+          SECRET_SEED: ${{ secrets.UNIXNU_UNIQUE_CHIP_ID }}
+          INPUT_DATA_GIB: ${{ inputs.data_size_gib }}
+        run: |
+          SEED="${INPUT_SEED:-${SECRET_SEED:-00000001}}"
+          if ! [[ "$SEED" =~ ^[0-9a-fA-F]{8}$ ]]; then
+            echo "unique_chip_id / UNIXNU_UNIQUE_CHIP_ID must be 8 hex digits, got '$SEED'" >&2
+            exit 1
+          fi
+          if [ -n "$INPUT_DATA_GIB" ] && ! [[ "$INPUT_DATA_GIB" =~ ^[1-9][0-9]*$ ]]; then
+            echo "data_size_gib must be a positive integer GiB, got '$INPUT_DATA_GIB'" >&2
+            exit 1
+          fi
+          if [ -z "$INPUT_SEED" ] && [ -z "$SECRET_SEED" ]; then
+            echo "::notice::Using public default platform seed 00000001; set the secret UNIXNU_UNIQUE_CHIP_ID to the seed of this device."
+          fi
+          python3 - "$SEED" <<'PY'
+          import hashlib, os, sys
+          seed = sys.argv[1].lower()
+          with open(os.environ['GITHUB_OUTPUT'], 'a') as out:
+              out.write('seed=' + seed + '\n')
+              out.write('key=data-seed-v3-' + hashlib.sha256(seed.encode()).hexdigest()[:16] + '\n')
+          PY
+
+      - uses: actions/cache/restore@v4
+        id: data-cache
+        if: steps.pins.outputs.with_kernel == 'true'
+        with:
+          path: |
+            ${{ steps.pins.outputs.work_dir }}/runtime/data.dbr
+            ${{ steps.pins.outputs.work_dir }}/runtime/inputs.json
+          key: ${{ steps.seed-key.outputs.key }}-macos-16k
+
+      - name: prepare preserved Data seed
+        if: steps.pins.outputs.with_kernel == 'true'
+        env:
+          INIT_DATA: ${{ inputs.init_data }}
+          WORK_DIR: ${{ steps.pins.outputs.work_dir }}
+        run: |
+          python3 - <<'PY'
+          import json, os, pathlib
+          path = pathlib.Path(os.environ['WORK_DIR']) / 'runtime/data.dbr'
+          if not path.is_file() and os.environ['INIT_DATA'] != 'true':
+              raise SystemExit('No saved seed. Select init_data for a FIRST installation.')
+          PY
+
+      - name: images
+        working-directory: device
+        env:
+          UNIXNU_UNIQUE_CHIP_ID: ${{ steps.seed-key.outputs.seed }}
+          UNIXNU_LAB_PASSWORD: ${{ secrets.UNIXNU_LAB_PASSWORD }}
+          UNIXNU_DATA_GIB: ${{ inputs.data_size_gib }}
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          if [ -z "$UNIXNU_LAB_PASSWORD" ]; then
+            export UNIXNU_LAB_PASSWORD="password"
+            echo "::warning::UNIXNU_LAB_PASSWORD is not set; a new Data seed gets the public default password 'password' for user 'unixnu'. Change it after first login!"
+          fi
+          args=(--uefi "$GITHUB_WORKSPACE/uefi-m2468" --skip-extract)
+          if [ "${{ steps.pins.outputs.with_kernel }}" = true ]; then
+            args+=(--kernel)
+            if [ "${{ inputs.init_data }}" = true ]; then
+              args+=(--init-data)
+            fi
+          fi
+          scripts/make-images.sh "${args[@]}"
+
+      - uses: actions/cache/save@v4
+        if: always() && steps.pins.outputs.with_kernel == 'true' && steps.data-cache.outputs.cache-hit != 'true' && hashFiles(format('{0}/runtime/data.dbr', steps.pins.outputs.work_dir)) != ''
+        with:
+          path: |
+            ${{ steps.pins.outputs.work_dir }}/runtime/data.dbr
+            ${{ steps.pins.outputs.work_dir }}/runtime/inputs.json
+          key: ${{ steps.seed-key.outputs.key }}-macos-16k
+
+      - name: installation seed backup
+        if: always() && steps.pins.outputs.with_kernel == 'true' && hashFiles(format('{0}/runtime/data.dbr', steps.pins.outputs.work_dir)) != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: installation-seed-macos
+          retention-days: 1
+          path: |
+            ${{ steps.pins.outputs.work_dir }}/runtime/data.dbr
+            ${{ steps.pins.outputs.work_dir }}/runtime/inputs.json
+
+      - name: firmware log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: logs-${{ inputs.tier }}
+          retention-days: 7
+          if-no-files-found: ignore
+          path: |
+            ${{ steps.pins.outputs.work_dir }}/logs/
+
+      - name: images
+        uses: actions/upload-artifact@v4
+        with:
+          name: images-${{ inputs.tier }}
+          retention-days: 3
+          if-no-files-found: error
+          path: |
+            ${{ steps.pins.outputs.work_dir }}/images/

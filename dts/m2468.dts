@@ -1,0 +1,56 @@
+// SPDX-License-Identifier: BSD-2-Clause-Patent
+// Meizu 21 Note (m2468, M468Q) for the macOS 27.3 profile of UniXNU.
+//
+// Hardware description that XNU reads (compiled to the ADT by "unixnu build payload"). The
+// firmware boot image carries no device tree: the Meizu ABL supplies its own, and the UEFI
+// keeps its board tree in Platforms/Meizu/m2468Pkg/FdtBlob of the firmware repository.
+//
+// Sources: leluo123/m2468-mainline kernel/dts/sm8550-meizu-21note73.dts (its memory table is
+// the bootloader-filled runtime tree of this phone), UniXNU-sheng dts/sheng.dts (same SoC).
+/dts-v1/;
+/include/ "sm8550.dtsi"
+
+/ {
+    model = "Meizu 21 Note";
+    compatible = "meizu,m2468", "qcom,sm8550";
+
+    memory@80000000 {
+        device_type = "memory";
+        // The handoff range of the ADT: DRAM base and the size the stock tree reports for the
+        // first bank, as UniXNU-sheng does. DarwinBoot selects the kernel's own window from the
+        // firmware memory map ([payload.adt] owned_memory_size). RAM banks of the runtime tree
+        // of this phone (16 GB): 0x80000000+0xe00000, 0x811d0000+0x56e30000, 0xd8140000+0x20000,
+        // 0xe3bb0000+0x1c450000, 0x880000000+0x38700000, 0x8c0000000+0x140000000,
+        // 0xa00000000+0x200000000 (ends at 0xc00000000).
+        reg = <0 0x80000000 0 0x80000000>;
+    };
+
+    reserved-memory {
+        #address-cells = <2>;
+        #size-cells = <2>;
+        ranges;
+        // The bootloader's splash framebuffer: 1264x2780, kept lit until the kernel takes it over
+        // through the GOP handoff (same region as on Meizu 20 and the Xiaomi sheng).
+        splash_region: framebuffer@b8000000 {
+            label = "cont_splash_region";
+            reg = <0 0xb8000000 0 0x2b00000>;
+            no-map;
+        };
+    };
+};
+
+// SM8550 as sm8550.dtsi lists it: three Cortex-A510, two Cortex-A715, two Cortex-A710 and one
+// Cortex-X3. The scheduler runs the A510 cores as an E cluster and the others as a P cluster.
+&cpu0 { unixnu,cluster-type = "E"; };
+&cpu1 { unixnu,cluster-type = "E"; };
+&cpu2 { unixnu,cluster-type = "E"; };
+&cpu3 { unixnu,cluster-type = "P"; };
+&cpu4 { unixnu,cluster-type = "P"; };
+&cpu5 { unixnu,cluster-type = "P"; };
+&cpu6 { unixnu,cluster-type = "P"; };
+&cpu7 { unixnu,cluster-type = "P"; };
+
+// UFS storage controller and its PHY (the mainline port resets the device through tlmm 210).
+// Exported to the ADT for the storage area.
+&ufs { status = "okay"; };
+&ufsphy { status = "okay"; };

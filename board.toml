@@ -1,0 +1,198 @@
+schema_version = 2
+
+[board]
+# Meizu 21 Note, codename m2468 (M468Q). macOS only: the macOS values live at the top level and
+# no [os_overrides] table exists. Set example = true only while a placeholder is unfilled; the
+# build commands refuse example repositories.
+example = false
+name = "m2468"
+soc = "SM8550"
+soc_source = "sm8550"
+os_profile = "macos-27.3-26C5035r"
+description = "Meizu 21 Note (M468Q): macOS 27.3 through UniXNU on a Mu-Silicium UEFI; Flyme stays on slot a"
+kit = "m2468"
+
+[arch]
+# 16 KiB CPU pages; the GPU SMMU keeps 4 KiB pages (ArmSmmu4K) once the GPU is selected.
+page_size = 16384
+
+[components]
+# Bring-up set: platform expert, GIC and timer, software AES and key-store state, the prelink kit
+# and the firmware loader. GopFramebuffer has no catalog recipe; the board display builder embeds it
+# (kernel.embedded_components) once the panel path is brought up. GPU, storage, input, wireless and
+# audio components are added with their board inputs, one area at a time.
+include = [
+  "ArmDTPlatform",
+  "ArmCpu",
+  "SoftwareAES",
+  "XnuPrelink",
+  "DarwinBoot",
+  "GopFramebuffer",
+  "AppleKeyStoreState",
+]
+
+[kernel]
+defconfig = "m2468_macos_defconfig"
+config_fragments = ["arch:configs/common.config", "os:configs/macos.config"]
+patch_series = ["arch:patches/xnu/series", "soc:patches/xnu/series", "os:patches/xnu/series", "device:patches/xnu/series"]
+# Complete and ordered: an array replaces the profile list. The two crypto and pthread recipes
+# come first because the XNU link force-loads their archives (CONFIG_XNU_SOURCE_CORECRYPTO14,
+# CONFIG_XNU_SOURCE_PTHREAD of the arm64e profile).
+archives = [
+  "build-corecrypto-14.py",
+  "build-corecrypto-14.py --namespace",
+  "component:ArmDTPlatform",
+  "component:ArmCpu",
+  "build-libpthread-kernel.py",
+  "component:AppleKeyStoreState",
+  "component:SoftwareAES",
+]
+
+[device_tree]
+source = "device:dts/m2468.dts"
+include_dirs = ["soc:dts"]
+
+[firmware]
+# Mu-Silicium fork of this board: Platforms/Meizu/m2468Pkg, Resources/Configs/m2468.toml,
+# BootShim and Resources/Scripts/mkbootimg.py. The checkout path comes from --uefi or UNIXNU_UEFI
+# and is stored in no repository. Binary DXE drivers come from the Device-Binaries submodule
+# ("mars" is SM8550); no firmware is extracted from the phone.
+config = "m2468"
+dsc = "Platforms/Meizu/m2468Pkg/m2468.dsc"
+fd = "Build/m2468Pkg/{target}_CLANGPDB/FV/SILICIUM_UEFI.fd"
+# Scripts of this repository that run before the EDK II build (UNIXNU_UEFI and UNIXNU_DEVICE
+# in the environment): the firmware device tree blob is fetched into the firmware checkout.
+preflight = ["device:scripts/fetch-m2468-fdtblob.py"]
+# Binaries (Project-Silicium/Device-Binaries) supplies the SM8550 vendor DXE drivers under
+# Binaries/mars; the rest are the shared Mu-Silicium submodules of the reference board.
+submodules = ["Binaries", "Common/Mu", "Common/Mu_OEM_Sample", "Silicium-ACPI", "Silicon/Silicium/OpensslPkg/Library/OpensslLib/openssl"]
+patches = ["Resources/MuPatches/Gic-Spurious.patch"]
+packages = [
+  "{uefi}",
+  "{uefi}/Platforms/Meizu",
+  "{tree}/package",
+  "{tree}/drivers/DarwinBoot",
+  "{edk2}",
+  "{uefi}/Common/Mu",
+  "{uefi}/Common/Mu_OEM_Sample",
+  "{uefi}/Silicon/Qualcomm",
+  "{uefi}/Silicon/Silicium",
+  "{uefi}/Silicium-ACPI",
+  "{uefi}/Silicium-ACPI/Silicon/Qualcomm",
+]
+
+# The board device tree blob the firmware installs (DtPlatformDxe): the copy leluo123 boots
+# his m2468 Linux port with. Compiled from GPL board sources, so it lives in no repository.
+[firmware.fdt_blob]
+url = "https://raw.githubusercontent.com/leluo123/m2468-uefi/e419e27d848d9886b9a786949564020e43d25984/Platforms/Meizu/m2468Pkg/FdtBlob/sm8550-meizu-21note.dtb"
+sha256 = "8345709e52b3ad214a084616b767c199558d37c7ec32b97c770401abc904ab9a"
+path = "Platforms/Meizu/m2468Pkg/FdtBlob/sm8550-meizu-21note.dtb"
+
+[firmware.defines]
+DEVICE_MODEL = "m2468"
+MEMORY_PROTECTION = "TRUE"
+SHIP_MODE = "FALSE"
+BUILDID_STRING = "m2468-bringup"
+# Secure boot off, as on the Meizu 20 UniXNU port: with 1 the firmware's LoadImage rejects
+# unsigned images it is asked to start from a volume, and the phone's ABL does not verify
+# this field anyway.
+ENABLE_SECUREBOOT = "0"
+
+[bootimg]
+# The Meizu ABL hands its own device tree to the kernel, so nothing is appended to the kernel
+# field (append_dtb = false) and no [bootimg] dtb is built. The firmware keeps its own board tree
+# in Platforms/Meizu/m2468Pkg/FdtBlob.
+
+[bootimg.image]
+# Android boot image header v4 carrying only gzip(BootShim + UEFI FD): about 1 MiB, far inside the
+# boot partition. The ramdisk field holds the firmware checkout's 5-byte placeholder
+# (Resources/ramdisk), the shape the Meizu 20 UniXNU port flashes. The payload is not embedded;
+# it is flashed as a FAT volume to the rawdump partition (see docs/FLASHING.md) and the UniXNU
+# menu finds it through the firmware's own UFS, partition and FAT drivers. The Meizu ABL
+# ignores the ramdisk, strips the fastboot boot command and caps the decompressed kernel at
+# about 83.5 MiB (m2381 measurements).
+header_version = 4
+os_version = "15.0.0"
+os_patch_level = "2025-11"
+kernel_compression = "gzip"
+append_dtb = false
+embed_ramdisk_in_kernel = false
+ramdisk_compression = "none"
+
+[payload]
+# The FAT volume that goes to the rawdump partition. rawdump is 128 MiB on this phone (the
+# ESP of the mainline Linux port), so the volume is made at 128 MiB: it holds the prelinked
+# macOS kernel collection and its sidecars, uncompressed (the upstream DarwinBoot expands
+# no compressed kernel member). A Data seed does not fit here; it needs the persistent
+# partition of the storage area.
+volume = "M2468ESP"
+size_mib = 128
+loader = "firmware"
+title = "macOS 27.3 (Meizu 21 Note)"
+timeout = 5
+# Stage bars and the panic screen on the boot framebuffer; the entry probe is patched into the
+# kernel copy by the payload step.
+panic_screen = true
+# Arguments of the bring-up kernel. Board switches that need a component this board does not
+# have yet (touch, GPU, DPU scanout, wireless, audio, power) are added with that component.
+# autoreset returns the phone to the bootloader after the given seconds; uefi-watchdog stays
+# off because the Meizu firmware boots with the Gunyah watchdog disabled.
+kernel_args = [
+  "debug=0x14e",
+  "autoreset=180",
+  "aks=1",
+  "aks-sls=3",
+  "aks-data-identity=1",
+  "aks-keybag=1",
+  "smp=1",
+  "armcpu-spi-ipi=1",
+  "armcpu-self-ipi=1",
+  "timebase-hz=24000000",
+]
+
+[payload.runtime]
+tool = "scripts/build-boot-runtime.py"
+target = "macos27"
+build = "26C5035r"
+gpu_backend = "native"
+# The Metal addon needs Adreno740 and NativeMetal; enable it with the GPU area.
+gpu_addon = false
+data_seed_tool = "scripts/make-macos-data-seed.py"
+# Size of the Data volume of a first installation (RAM-backed seed until the board has a
+# persistent UniXNU partition).
+data_gib = 32
+skip_setup = true
+boot_shims = true
+
+[payload.adt]
+# The chip of Mac17,11. The platform seed is passed with --unique-chip-id (or
+# UNIXNU_UNIQUE_CHIP_ID) and stored in no repository; the images serve that device alone.
+chip_id = "6050"
+owned_memory_size = "0x180000000"
+unique_chip_id = "required"
+
+[adt]
+
+[adt.product.string]
+product-soc-name = "Snapdragon 8 Gen 2"
+artwork-display-gamut = "sRGB"
+
+[adt.defaults.u32]
+sleep-disabled = 1
+vmm-present = 1
+kern.maxvnodes = 32768
+
+[adt.chosen.u32]
+kernel-ctrr-to-be-enabled = 0
+
+[adt.buttons]
+compatible = "buttons"
+device_type = "buttons"
+button-names = ["hold", "voldown", "volup"]
+home-button-type = 2
+
+[package]
+unixnu = "../UniXNU"
+
+[package.defconfig]
+"macos-27.3-26C5035r" = "m2468_macos_defconfig"

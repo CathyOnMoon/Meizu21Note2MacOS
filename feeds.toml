@@ -1,0 +1,7 @@
+[[source]]
+name = "sm8550"
+kind = "soc"
+git = "https://github.com/UniXNU/UniXNU-sm8550-common"
+# The revision UniXNU-sheng builds with (its companion pins): soc.toml, dts/sm8550.dtsi,
+# configs/sm8550.config, patches/xnu/series and kits/Sm8550Platform.
+commit = "e595ea04228e89752c1081a75bdcdbc513c473d9"

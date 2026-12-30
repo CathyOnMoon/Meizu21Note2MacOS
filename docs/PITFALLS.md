@@ -1,0 +1,45 @@
+# 坑 — 魅族 ABL、21 Note 板级、UniXNU 框架
+
+全部来自别人真踩过的记录，每条注明出处；标「未在本机验证」的是魅族 20 上的结论。
+
+## 一、魅族 ABL（引导程序）
+
+| # | 坑 | 出处 |
+|---|---|---|
+| 1 | **`fastboot boot` 不可用**：魅族 ABL 裁掉了 CmdBoot，测试镜像只能刷进分区。 | RiverKawa271828 魅族 20 UEFI/UniXNU 移植（真机验证） |
+| 2 | **ABL 完全忽略 boot 镜像的 ramdisk**，解压后的内核上限约 83.5 MiB（gunzip 窗口 [0x80080000, 0x85580000)）。载荷不能塞进 boot.img，只能放单独的 ESP 分区由 UEFI 读。 | 同上 |
+| 3 | **ABL 自己传设备树**（用 vendor_boot 里的 DTB 做 BoardDtMatch）；boot 镜像里追加 DTB 会不过校验。`append_dtb = false`。 | 同上；leluo123 |
+| 4 | **同槽位连续失败 7 次，ABL 自动掉回 fastboot**；`fastboot --set-active=b` 重置计数。这是「保留 Flyme」的保险：槽 b 的镜像坏了，手机自己回 fastboot，槽 a 的 Flyme 照常。 | 同上（r55d，实测 retry-count 7） |
+| 5 | leluo123 记录「**slot b 不可靠**，刷完必须 `--set-active=a`」；魅族 20/21 的移植则一直用 boot_b 成功。21 Note 的槽 b 只能真机验证。 | leluo123/m2468-uefi README |
+| 6 | 固件 **`ENABLE_SECUREBOOT=0`**：=1 时 LoadImage 会拒签。 | 魅族 20 UniXNU 移植 |
+| 7 | `disable_gunyah_watchdog = true` 必须设，否则重载内核几秒后被看门狗打断。 | leluo123 |
+| 8 | FD 的 `base`/`size`（0xA7100000 / 0x300000）编译进 BootShim，换机型要重算；打包时驱动会核对。 | leluo123；UniXNU `uefi-firmware.md` |
+| 9 | 在 ESP 上就地改 `unixnu.toml` 时不能走 8.3 短名（`UNIXNU~1.TOM`），会毁掉长文件名项，Mu 随即丢掉整个配置。 | 魅族 20 UniXNU 移植（r55a） |
+| 10 | 刷写「OKAY」不是证据：刷完读回比对 sha256 再重启（Linux 下 `dd \| sha256sum`）。 | 魅族 20 UniXNU 移植 |
+
+## 二、21 Note 板级
+
+| # | 坑 | 出处 |
+|---|---|---|
+| 11 | **ESP 会被破坏**：rawdump（128 MB）里的文件两次莫名损坏，表现是黑屏无端口，而 fastboot 仍正常。修复 = 重刷 ESP。rawdump 本是高通的崩溃转储分区，Flyme 崩溃时可能被写。 | leluo123 `★触摸最终结论_20261031.md` |
+| 12 | **ESP 里不要放 dtb**（leluo123 README 第 1 条）；但他后来又证实 ESP 里的 dtb 从不被加载，真正生效的是固件 `FdtBlob/` 里编进 FD 的那份。我们的做法：DTB 只在固件里（预检拉取），ESP 只放 UniXNU 载荷。 | leluo123 两处记录 |
+| 13 | **面板「坏状态」**：黑屏无端口，和 ESP 损坏表现一样。区分：先重刷 ESP，还不行才是面板。修复要刷原厂三件套进 recovery 让原厂驱动复位面板。 | leluo123 |
+| 14 | 面板参数不能照抄魅族 20（BOE）：21 Note 是天马 ILI7838E，时序、DSC、初始化序列全不同；cmd mode 必须保留 BURST_MODE；读 `0x84/0x100/0x104/0x330` 寄存器会挂死总线。 | leluo123 踩坑合集 13–15 |
+| 15 | **触摸在主线 Linux 里不通**：QUP FIFO 被硬件禁用、走 GPI DMA 之后依然 MISO 读 0，上拉测试证明该线被外部拉低 → 判定硬件级。对本项目意味着：macOS 下触摸可能不可用，输入要靠按键 / USB。 | leluo123 触摸根因 + 最终结论 |
+| 16 | MX 电源域不能钉高档位（会破坏 DDR/LLCC 时序，直接掉 fastboot）；performance governor 锁频会随机重启。 | 踩坑合集 22–23 |
+| 17 | 电量不到 25% 就刷会黑屏（3.70V 才拉起来）。我们要求 ≥ 50%。 | 踩坑合集 8 |
+| 18 | `make ... \| tail` 吃掉退出码，刷的是上次的镜像；Windows 原生 fastboot.exe 不认中文文件名和 `/c/...` 路径。 | 踩坑合集 4–5 |
+
+## 三、UniXNU 框架（读源码与文档所得，`UniXNU` 2026-12-29 主线）
+
+| # | 坑 | 应对 |
+|---|---|---|
+| 19 | `board.example = true` 会拦住 `build`/`bootimg`/`release`；占位符填完才能关。 | 本仓库已置 `false` |
+| 20 | **数组是整体替换**：`kernel.archives`、`components.include`、`payload.kernel_args`、`config_fragments`、`patch_series` 一旦写了就是完整列表，不会和 profile 的数组合并（表才按键合并）。 | 每次加组件都要同步 `archives` |
+| 21 | `unixnu release`（即 `scripts/package.sh`）**总是把 payload 打进 boot.img**；魅族的 boot.img 必须不带 ramdisk。 | `scripts/make-images.sh` 用单步命令打包 |
+| 22 | `unixnu build payload` 必须有 `kernel.macho`——没有内核就做不出「空载荷」，固件-only 镜像要用 `bootimg --ramdisk <占位>` 单独打。 | 同上 |
+| 23 | `GopFramebuffer` 在组件目录里是 `build_stage = "embedded"`、没有构建配方：macOS 的显示要靠板级脚本（sheng 的 `scripts/build-gop-legacy-display-27.py` + 26C5035r 的 ABI 夹具）通过 `kernel.embedded_components` 编进去。 | 阶段 3 移植该脚本 |
+| 24 | XNU 源码（apple-oss-distributions/xnu）浅克隆很大，弱网会超时；只有内核步骤需要它，固件步骤不需要。 | 本机只跑固件；内核在 CI 编 |
+| 25 | UniXNU 菜单找配置的顺序：先自己所在的卷，再遍历所有 SimpleFileSystem 卷——这就是 rawdump 上的 FAT 能被发现的原理（`package/UniXNUPkg/Library/UniXNULib/Config.c`）。 | 无需 `UniXNURamDiskDxe` 也能起，但按官方要求保留它 |
+| 26 | 上游 DarwinBoot 不解压内核成员：魅族 20 移植的 `kernel_compression = "lzma"` 是他们自己改的，本仓库的 kernel.macho 必须原样放进 128 MiB 的 ESP。 | 内核太大时要另想办法 |
+| 27 | GitHub 未登录 API 配额 60 次/小时，搜索接口在本网络下几乎必失败；`/search/*` 结果不可信。 | 用 `raw.githubusercontent.com`、HTML 页面和本地克隆 |
