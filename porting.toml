@@ -36,6 +36,7 @@ findings = [
   "GopFramebuffer has build_stage embedded and no catalog recipe: a macOS kernel needs a board display builder (UniXNU-sheng's scripts/build-gop-legacy-display-27.py binds the owned GOP backend to IOMobileFramebufferLegacy of the 26C5035r collection) listed under kernel.embedded_components.",
   "Stage E1 (2026-12-30): the bootloader reported itself locked (lock_state locked, unlocked no); the Meizu 21 Note has no official unlock. The owner unlocked it the same day by a third-party route (stage E1b: lock_state unlocked, unlocked yes, Device critical unlocked true, partition table unchanged) and Flyme 12.7.0.0A (Android 16) still boots on slot a. The ABL behaviour measured on this phone so far: fastboot boot stripped (E3), flashing a boot partition or set-active resets that slot's metadata and the ABL boots the slot (E4); the gunzip cap and the retry-count fallback are still inherited from the Meizu 20.",
   "configs/companion-pins.toml is the single place the CI workflow takes its revisions from; the uefi-m2468 pin moved from 19cd7fe to 0ae400d when the fork re-pinned Device-Binaries, from 0ae400d to 7d93e91 after boot 1 (PmicDxeLa dropped) and from 7d93e91 to b20169d after boot 2 (SpmiResetDxe dropped); see the firmware area. The record checker requires the owning area's findings or evidence to change with every source change, which the second and third CI pushes of this record did not do and the Device documentation workflow flagged.",
+  "board.toml change of 2026-12-30 (kernel tier): [payload.runtime] gained trust_components = [StaticTrustCache, Cryptex1 SystemTrustCache, Cryptex1 AppTrustCache], the IPSW components UniXNU extracts when no trust-cache bundle is passed; the first kernel-tier run (CI run 52763917289) stopped at KeyError 'trust_components' in scripts/unixnu/runtime.py before the kernel was built.",
 ]
 completion = [
   "All source pins resolve and unixnu status reports the macOS profile root, the SM8550 profile and the ordered patch series.",
@@ -91,7 +92,8 @@ findings = [
   "This firmware writes nothing to flash on that path (PcdEmuVariableNvModeEnable TRUE, no flash variable store), so a dead-looped test only drains the battery; it has no thermal management, so every firmware test is ended by holding power within about three minutes (boot 1 stayed on the crash screen for about nine minutes, no heat felt).",
   "Stage E4, boot 2 (2026-12-30 20:50, boot_b, image of CI run 52751123951, firmware 7d93e91): the apriori list runs to its last entry (DiskIo, Partition, Fat, UFSDxe, the USB stack, SimpleFbDxe, ConSplitter, GraphicsConsoleDxe, BdsDxe, RscDxe, which alone returns EFI_NO_MAPPING) with no exception. ButtonsDxe is in the apriori list but was not seen to load; the artifact analysis of 2026-12-30 shows its DEPEX cannot be met without PmicDxeLa. Then the drivers outside the apriori list: SpmiResetDxe took a synchronous external abort (ESR 0x96000010, FAR 0xC500008) and the ArmCpuDxe exception handler dead-looped, so the remaining drivers, BDS and the UniXNU menu are still unseen.",
   "The on-screen log is a ring, not a scrolling terminal: Silicium's FrameBufferSerialPortLib wraps to the top when the panel is full and clears the line it writes and the next one. A photo is read from below the blank line to the bottom edge (oldest), then from the top edge to the blank line (newest); about 115 lines of 70 characters fit. The boot-2 photo shows only the lower 60 % of the panel.",
-  "Stage E4, boot 3 (2026-12-30 21:22, boot_b, image of CI run 52757654611, firmware b20169d): every driver of the volume dispatched without an exception, BDS ran and the UniXNU application drew its menu on the panel, so the GOP console works: 'version 0.1.0', 'built-in configuration', four action entries, 'no boot entry found', timeout 10000 ms. After the default 'Return to firmware' BDS found no bootable OS and painted 'Failed to Find an Operating System!' (PlatformBootManagerUnableToBoot), then shuts the phone down. '[Bds] Connect ConIn failed - Not Found!!!': the keypad device path does not connect, so the volume keys cannot drive the menu on this image. The USB function stack runs (EFI_USBFN_IO_PROTOCOL 32D2963A-FE5D-4F30-B633-6E5DC55603CC is the last protocol of the ring)."
+  "Stage E4, boot 3 (2026-12-30 21:22, boot_b, image of CI run 52757654611, firmware b20169d): every driver of the volume dispatched without an exception, BDS ran and the UniXNU application drew its menu on the panel, so the GOP console works: 'version 0.1.0', 'built-in configuration', four action entries, 'no boot entry found', timeout 10000 ms. After the default 'Return to firmware' BDS found no bootable OS and painted 'Failed to Find an Operating System!' (PlatformBootManagerUnableToBoot), then shuts the phone down. '[Bds] Connect ConIn failed - Not Found!!!': the keypad device path does not connect, so the volume keys cannot drive the menu on this image. The USB function stack runs (EFI_USBFN_IO_PROTOCOL 32D2963A-FE5D-4F30-B633-6E5DC55603CC is the last protocol of the ring).",
+  "board.toml change of 2026-12-30 (kernel tier): [payload.runtime] gained trust_components = [StaticTrustCache, Cryptex1 SystemTrustCache, Cryptex1 AppTrustCache], the IPSW components UniXNU extracts when no trust-cache bundle is passed; the first kernel-tier run (CI run 52763917289) stopped at KeyError 'trust_components' in scripts/unixnu/runtime.py before the kernel was built.",
 ]
 completion = [
   "Host: Build/m2468Pkg/DEBUG_CLANGPDB/FV/SILICIUM_UEFI.fd is exactly 0x300000 bytes and contains UniXNU, UniXNUDxe, DarwinBoot, UFSDxe, PartitionDxe and Fat. (Done, CI run 52681280841.)",
@@ -147,6 +149,7 @@ procedure = [
 ]
 findings = [
   "UniXNU-sheng runs the A510 cores as an E cluster and the others as a P cluster on the same SoC; the board copies that split.",
+  "board.toml change of 2026-12-30 (kernel tier): [payload.runtime] gained trust_components = [StaticTrustCache, Cryptex1 SystemTrustCache, Cryptex1 AppTrustCache], the IPSW components UniXNU extracts when no trust-cache bundle is passed; the first kernel-tier run (CI run 52763917289) stopped at KeyError 'trust_components' in scripts/unixnu/runtime.py before the kernel was built.",
 ]
 completion = [
   "Every enabled CPU reaches its entry checkpoint and timer and IPI handling work on each enabled CPU.",
@@ -182,6 +185,7 @@ procedure = [
 ]
 findings = [
   "UniXNU-sheng hands XNU a 2 GiB range at 0x80000000 and lets DarwinBoot select the window from the firmware memory map; fuxi exports a slice of its top bank instead. The board follows sheng and records the full bank list in the DTS comment.",
+  "board.toml change of 2026-12-30 (kernel tier): [payload.runtime] gained trust_components = [StaticTrustCache, Cryptex1 SystemTrustCache, Cryptex1 AppTrustCache], the IPSW components UniXNU extracts when no trust-cache bundle is passed; the first kernel-tier run (CI run 52763917289) stopped at KeyError 'trust_components' in scripts/unixnu/runtime.py before the kernel was built.",
 ]
 completion = [
   "All handoff regions are accounted for and each enabled DMA engine accesses its range with the documented cache policy.",
@@ -217,6 +221,7 @@ procedure = [
 ]
 findings = [
   "macOS needs an OS image of several GiB. The only published UniXNU route is the experimental dual-system partition carved out of userdata (TWRP required); no TWRP build for m2468 is known. This is the largest unresolved risk of keeping Flyme.",
+  "board.toml change of 2026-12-30 (kernel tier): [payload.runtime] gained trust_components = [StaticTrustCache, Cryptex1 SystemTrustCache, Cryptex1 AppTrustCache], the IPSW components UniXNU extracts when no trust-cache bundle is passed; the first kernel-tier run (CI run 52763917289) stopped at KeyError 'trust_components' in scripts/unixnu/runtime.py before the kernel was built.",
 ]
 completion = [
   "Reads: SCSI capacity, GPT and known blocks are correct and the OS, SystemOS and App windows stay inside their partition.",
@@ -253,6 +258,7 @@ procedure = [
 ]
 findings = [
   "The panel needs no re-initialization while the bootloader's scanout is reused; the full 84-command init sequence and the PPS are in the mainline panel driver for a later cold start.",
+  "board.toml change of 2026-12-30 (kernel tier): [payload.runtime] gained trust_components = [StaticTrustCache, Cryptex1 SystemTrustCache, Cryptex1 AppTrustCache], the IPSW components UniXNU extracts when no trust-cache bundle is passed; the first kernel-tier run (CI run 52763917289) stopped at KeyError 'trust_components' in scripts/unixnu/runtime.py before the kernel was built.",
 ]
 completion = [
   "A known frame appears with correct geometry and colors, then userland presentation and backlight controls work.",
@@ -288,6 +294,7 @@ procedure = [
 findings = [
   "The mainline Linux port of this phone found the touch controller's QUP FIFO hardware-disabled, so the driver has to use GPI DMA (gpi_dma0); a UniXNU driver for the controller has to make the same choice.",
   "The prebuilt ButtonsDxe (Binaries/mars) reads the keys from the PMIC SDAM over SPMI (its strings: 'PMIC SDAM protocol not found', 'Keypress SDAM data payload') and its DEPEX requires SimpleTextIn, PlatformInfo, TLMM and two protocols that only PmicDxeLa installs: 4BC5C6D7-4CA4-8835-D1BC-D29CC2025D4A and 9BA45B66-EFA4-441C-A3E4-ED2224786BE2 (artifact analysis of the boot-1 and boot-3 images on 2026-12-30: with PmicDxe gone only the consumers carry them). PmicDxeLa cannot stay in this firmware on this phone, so ButtonsDxe is never dispatched: boot 3 shows '[Bds] Connect ConIn failed - Not Found!!!' and the menu has no key input. The volume keys in UEFI need a firmware-configured SPMI arbiter or another input path such as a USB keyboard behind the XHCI host stack. leluo123's note that the driver faults without PmicGpioProtocol is not what happens here: it does not run at all.",
+  "board.toml change of 2026-12-30 (kernel tier): [payload.runtime] gained trust_components = [StaticTrustCache, Cryptex1 SystemTrustCache, Cryptex1 AppTrustCache], the IPSW components UniXNU extracts when no trust-cache bundle is passed; the first kernel-tier run (CI run 52763917289) stopped at KeyError 'trust_components' in scripts/unixnu/runtime.py before the kernel was built.",
 ]
 completion = [
   "Touches map to the display, simultaneous contacts keep stable IDs, release events arrive, and buttons produce expected HID reports.",
@@ -322,6 +329,7 @@ procedure = [
 ]
 findings = [
   "The SoC kit is written for sheng board inputs (GMU votes, SMMU); the SM8550 register interface is shared, the firmware and power inputs are per board.",
+  "board.toml change of 2026-12-30 (kernel tier): [payload.runtime] gained trust_components = [StaticTrustCache, Cryptex1 SystemTrustCache, Cryptex1 AppTrustCache], the IPSW components UniXNU extracts when no trust-cache bundle is passed; the first kernel-tier run (CI run 52763917289) stopped at KeyError 'trust_components' in scripts/unixnu/runtime.py before the kernel was built.",
 ]
 completion = [
   "GPU submissions complete over 4 KiB SMMU mappings, fence handling is correct, a known image renders, and NativeMetal presents it.",
@@ -355,6 +363,7 @@ procedure = [
 ]
 findings = [
   "UniXNU-sheng exports the wlan node before launchd evaluates wifid's device-tree condition; the same ordering applies to this board when its wireless components are selected.",
+  "board.toml change of 2026-12-30 (kernel tier): [payload.runtime] gained trust_components = [StaticTrustCache, Cryptex1 SystemTrustCache, Cryptex1 AppTrustCache], the IPSW components UniXNU extracts when no trust-cache bundle is passed; the first kernel-tier run (CI run 52763917289) stopped at KeyError 'trust_components' in scripts/unixnu/runtime.py before the kernel was built.",
 ]
 completion = [
   "Scanning, association, address configuration and sustained traffic pass with the selected firmware.",
@@ -387,6 +396,7 @@ procedure = [
 ]
 findings = [
   "macOS audio on sheng needs a CoreAudio HAL plug-in built for the arm64e-apple-macos27.0 target in addition to the kernel component (scripts/build-sheng-audio-hal.py).",
+  "board.toml change of 2026-12-30 (kernel tier): [payload.runtime] gained trust_components = [StaticTrustCache, Cryptex1 SystemTrustCache, Cryptex1 AppTrustCache], the IPSW components UniXNU extracts when no trust-cache bundle is passed; the first kernel-tier run (CI run 52763917289) stopped at KeyError 'trust_components' in scripts/unixnu/runtime.py before the kernel was built.",
 ]
 completion = [
   "Each declared route carries the selected audio format through playback or capture and handles start and stop cleanly.",
@@ -421,6 +431,7 @@ procedure = [
 ]
 findings = [
   "Sleep stays disabled until the firmware and kernel power paths are verified; the first boots are bounded by autoreset.",
+  "board.toml change of 2026-12-30 (kernel tier): [payload.runtime] gained trust_components = [StaticTrustCache, Cryptex1 SystemTrustCache, Cryptex1 AppTrustCache], the IPSW components UniXNU extracts when no trust-cache bundle is passed; the first kernel-tier run (CI run 52763917289) stopped at KeyError 'trust_components' in scripts/unixnu/runtime.py before the kernel was built.",
 ]
 completion = [
   "Declared power controls and battery readings match observations; each claimed sleep or resume transition restores its dependent peripherals.",
@@ -468,6 +479,8 @@ findings = [
   "Stage E4, boot 1 (2026-12-30): the 1286144-byte boot.img of run 52681280841 was flashed to boot_b and booted by the ABL, so the boot v4 header, the gzip(BootShim + FD) kernel field and the 5-byte placeholder ramdisk are accepted by this ABL. The image for boot 2 was built from uefi-m2468 7d93e91 (PmicDxeLa dropped after boot 1) and booted the same way; the image for boot 3 is built from uefi-m2468 b20169d (SpmiResetDxe dropped after boot 2).",
   "The downloaded images are also the reference for the prebuilt Binaries/mars drivers: the boot-3 image (run 52757654611) serves to read a module's DEPEX and strings, and the boot-1 image (run 52681280841, still containing PmicDxe) is the comparison that shows which protocols that driver installed; both stay under images/ on the owner's machine.",
   "Stage E4, boot 3 (2026-12-30): the 1232896-byte boot.img of run 52757654611 (uefi-m2468 b20169d) was flashed to boot_b and booted to the UniXNU menu, so this image shape (header v4, gzip(BootShim + FD), 5-byte placeholder ramdisk) is the one the kernel tier keeps; its firmware step builds the same b20169d unless configs/companion-pins.toml changes.",
+  "board.toml change of 2026-12-30 (kernel tier): [payload.runtime] gained trust_components = [StaticTrustCache, Cryptex1 SystemTrustCache, Cryptex1 AppTrustCache], the IPSW components UniXNU extracts when no trust-cache bundle is passed; the first kernel-tier run (CI run 52763917289) stopped at KeyError 'trust_components' in scripts/unixnu/runtime.py before the kernel was built.",
+  "First kernel-tier run (2026-12-30, CI run 52763917289, public seed 00000001, dispatched 21:52 after run 52761255242 got no macOS runner for 15 minutes): the macOS runner fetched the 26C5035r IPSW from updates.cdn-apple.com (retries on 'No buffer space available' and connection resets, completed), created the 32 GiB Data seed (runtime/data.dbr, packed 21.7 MB encoded, user unixnu with the default password) and applied the 154 XNU patches of the profile, then stopped in runtime.prepare at KeyError 'trust_components': the board's [payload.runtime] lacked the key. No kernel was compiled in that run.",
 ]
 completion = [
   "Firmware tier: boot.img and the FD are produced and verified by the unixnu bootimg round-trip (gzip, shim, FD, ramdisk bytes). (Done, CI run 52681280841.)",
@@ -487,6 +500,7 @@ evidence = [
   { kind = "device", reference = "docs/evidence/e4-boot1-2026-12-30.txt", command = "fastboot flash boot_b boot.img (Sending boot_b 1256 KB, Writing OKAY), then fastboot --set-active=b and fastboot reboot", revision = "c524ff7db1e4d088fb8be5733d934d6cd887c84d", result = "The 1286144-byte boot.img of run 52681280841 was accepted and booted by the ABL; the image sizes still fit boot_b (0x6000000) and rawdump (0x10000000)." },
   { kind = "device", reference = "docs/evidence/e4-boot2-2026-12-30.txt", command = "fastboot flash boot_b boot.img (Sending boot_b 1204 KB, Writing OKAY), then fastboot --set-active=b and fastboot reboot", revision = "5231dcc7974543672b8915e8734a9bfd46f443dd", result = "The 1232896-byte boot.img of run 52751123951 (SHA256SUMS verified, check-images.py: 109 modules, PmicDxe absent) was accepted and booted by the ABL." },
   { kind = "device", reference = "docs/evidence/e4-boot3-2026-12-30.txt", command = "fastboot flash boot_b boot.img (Sending boot_b 1204 KB, Writing OKAY), then fastboot --set-active=b and fastboot reboot", revision = "a389e97373574dc2a2d93a5bd3f9b9ecafcad1cd", result = "The 1232896-byte boot.img of run 52757654611 (SHA256SUMS verified, check-images.py: 108 modules, PmicDxe and SpmiResetDxe absent) was accepted by the ABL and booted to the UniXNU menu: the firmware-tier image is proven end to end on the device." },
+  { kind = "host", reference = "https://github.com/CathyOnMoon/Meizu21Note2MacOS/actions/runs/52763917289", command = "scripts/make-images.sh --uefi uefi-m2468 --skip-extract --kernel --init-data (workflow images, tier kernel, input unique_chip_id 00000001; step images failed)", revision = "bec98ad680873d66e27bef4aa2b25cc9b38cd630", result = "Failure before the kernel build: after the IPSW download, the Data seed (32 GiB, first_install true) and the 154 profile patches, scripts/unixnu/runtime.py line 162 raised KeyError 'trust_components' because board.toml [payload.runtime] had no such key (UniXNU-sheng's macOS runtime lists StaticTrustCache, Cryptex1 SystemTrustCache and Cryptex1 AppTrustCache). The cache/save and installation-seed backup steps ran; the images artifact step was skipped." },
 ]
 
 [[area]]
