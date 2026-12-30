@@ -5,7 +5,7 @@
 **当前：阶段 1（固件点亮）达成 —— 启动 3（2026-12-30 21:22）UEFI 跑完全部驱动和 BDS，UniXNU 菜单显示在屏幕上。
 固件领域升为 device-verified。下一步是阶段 2：内核档 CI + 把载荷放到 `rawdump`。**
 **引导程序已由机主解锁**（2026-12-30，第三方途径），每次写之前都复核 `fastboot getvar unlocked` = `yes`。Flyme 在槽 a。
-启动 3 之后手机按机主的意思先留在 fastboot / 槽 b，回槽 a 等机主说一声再做。
+启动 3 之后已回槽 a，Flyme 21:40 正常开机。仓库 secret `UNIXNU_UNIQUE_CHIP_ID` 已设（本机 chipid 的 SHA-256 前 8 位，数值不在任何文件里）。
 
 仓库：<https://github.com/CathyOnMoon/Meizu21Note2MacOS>（本仓库，topic `unixnu`）、
 <https://github.com/CathyOnMoon/uefi-m2468>（固件，`UniXNU/uefi-sheng` 的 fork，默认分支 `m2468`）。
@@ -44,7 +44,7 @@
 | **E4 启动 1** | ✅ 到 DXE 核心 | 固件被 ABL 启动、屏幕出调试文字；崩在 `PmicDxeLa`；`docs/evidence/e4-boot1-…` |
 | **E4 启动 2** | ✅ 驱动启动顺序表跑完 | 无异常跑完 83 项；停在调试探针的外部中止；`docs/evidence/e4-boot2-…` |
 | **E4 启动 3** | ✅ **UniXNU 菜单显示** | 全部驱动、BDS、GOP 控制台、UniXNU 应用都跑通；`docs/evidence/e4-boot3-2026-12-30.txt` + 4 张裁剪照片；固件领域 **device-verified** |
-| 回槽 a | ✅ 两次；第三次待做 | 每次都 `--set-active=a` + `reboot`，经机主确认；Flyme 都正常启动（adb `sys.boot_completed=1`、槽 `_a`）。启动 3 后机主选择先留在 fastboot / 槽 b |
+| 回槽 a | ✅ 三次 | 每次都 `--set-active=a` + `reboot`，经机主确认；Flyme 都正常启动（adb `sys.boot_completed=1`、槽 `_a`） |
 | 文档 | README / AGENTS / HARDWARE / PITFALLS / FLASHING / RISK / 本页 | — |
 
 ## 真机实测的 ABL 行为（21 Note，本机）
@@ -72,7 +72,7 @@
 2. **菜单按键输入**：`[Bds] Connect ConIn failed – Not Found!!!`，音量键现在不能选菜单项。要么修 `ButtonsDxe` / 按键设备路径，要么走 OTG 键盘（`UsbKbDxe` 在固件里）。
 3. **ABL 的另两条仍是魅族 20 结论**：83.5 MiB gunzip 上限、retry-count 归零自动回 fastboot（本机只测到 7 → 5 / 7 → 6）。
 4. **UEFI 内存图**：沿用魅族 20；21 Note 运行时设备树里没有 ADSP MHI / Global Sync / TZ Stat 三块 no-map 区，待核对。
-5. **内核档**：XNU 源码本机没拉下来，内核档只干跑过；仓库 secret `UNIXNU_UNIQUE_CHIP_ID` 还没设。
+5. **内核档**：第一次编译检查进行中（run 52761255242，公开默认种子 `00000001`，只编不刷）。真正的镜像要用 secret 种子重跑一轮。
 6. **触摸**：主线 Linux 移植里不通（硬件级）。macOS 下大概率靠按键 / USB。
 7. **持久存储**：macOS 根卷放哪里未解（`RISK.md` 第 1 条）。
 
@@ -80,8 +80,7 @@
 
 | 步骤 | 谁做 | 内容 |
 |---|---|---|
-| 回槽 a | 你 + 代理 | 手机现在在 fastboot / 槽 b。要回 Flyme 时说一声：确认后 `--set-active=a` + `reboot`，让它正常开一次机 |
-| 内核档 CI | 代理 | 先核对内核档对 secret 的要求（`UNIXNU_UNIQUE_CHIP_ID`、`UNIXNU_LAB_PASSWORD`），设置后派发 `tier: kernel`；下载、核对大小（`esp.img` ≤ 256 MiB、`boot.img` ≤ 96 MiB） |
+| 内核档 CI | 代理 | 编译检查（公开种子）出结果后修问题，再用 secret 种子派发 `tier: kernel`；下载、核对大小（`esp.img` ≤ 256 MiB、`boot.img` ≤ 96 MiB）。`UNIXNU_LAB_PASSWORD` 未设时 Data 种子用默认密码 `password`（首次登录后改） |
 | 菜单按键输入 | 代理 | 查 `ButtonsDxe` 没有 `PmicGpioProtocol` 时建的句柄，对照 `PlatformBootManagerLib` 的按键设备路径；或加 USB 键盘路径 |
 | 阶段 2 刷写 | 你 + 代理 | 第一次写 `rawdump`（256 MiB，`esp.img`）单独一轮确认 + 风险说明；`boot_b` 若固件不变则不用重刷 |
 
@@ -105,3 +104,5 @@
   20:57 回槽 a，Flyme 正常。弄清屏幕日志是环形的。`uefi-m2468` `b20169d` 删掉 `SpmiResetDxe`。
 - **2026-12-30** 21:19 启动 3 的镜像编出（run 52757654611）。**E4 启动 3（21:22）**：全部驱动、BDS 跑通，UniXNU 菜单显示。
   21:24 回 fastboot，机主选择先不回槽 a。固件领域升为 **device-verified**；`PITFALLS.md` 第 36、37 条记录收尾画面和按键未接通。
+- **2026-12-30** 21:39 回槽 a（机主确认），21:40 Flyme 正常开机。平台种子 secret 设为 chipid 的 SHA-256 前 8 位（本机 chipid 是字母数字串，
+  「取末 8 位十六进制」不适用）。内核档第一次编译检查派发（run 52761255242，公开种子）。

@@ -474,10 +474,10 @@ completion = [
 ]
 limits = [
   "No kernel or payload has been built; the kernel archive list and the display builder are still to be ported.",
-  "The images of a kernel tier carry the platform seed of one device; artifacts are therefore short-lived and the repository secret UNIXNU_UNIQUE_CHIP_ID has to be set before that tier is used for the owner's phone.",
+  "The images of a kernel tier carry the platform seed of one device; artifacts are therefore short-lived. Images of a run with the public default seed (input unique_chip_id 00000001) are not for the owner's phone.",
 ]
 next_action = [
-  "Build the kernel tier now that the firmware shows the menu on the device (boot 3); the repository secret UNIXNU_UNIQUE_CHIP_ID has to be set first.",
+  "Build the kernel tier now that the firmware shows the menu on the device (boot 3). The repository secret UNIXNU_UNIQUE_CHIP_ID holds the seed derived from the owner's chipid (first 8 hex digits of its SHA-256, set 2026-12-30); a first run with the public default seed 00000001 (run 52761255242) is only a build check, the images for the phone come from a run with the secret.",
   "Flash payload.img (esp.img) to rawdump (256 MiB) only in its own confirmation round: with boot_b it is one of the two partitions this port writes.",
 ]
 evidence = [
