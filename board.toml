@@ -48,6 +48,9 @@ archives = [
   "build-libpthread-kernel.py",
   "component:AppleKeyStoreState",
   "component:SoftwareAES",
+  # Inert definitions of the board hooks the SoC and macOS series reference (ld64 refuses weak
+  # undefined symbols in the kernel link); linked through CONFIG_XNU_EXTRA_LD_ARCHIVES.
+  "device:scripts/build-board-hooks.py",
 ]
 
 [device_tree]

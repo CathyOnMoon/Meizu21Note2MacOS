@@ -25,3 +25,7 @@ CONFIG_XNU_NATIVE_LEGACY_DISPLAY=n
 # Placeholder for the Data volume UUID of a first installation: unixnu rewrites this line with the
 # UUID of the Data seed it creates (--init-data) and requires exactly one such line (CI run 52767163404).
 CONFIG_XNU_OWNER_DATA_VOLUME_UUID="00000000-0000-0000-0000-000000000000"
+# The board hooks archive of scripts/build-board-hooks.py: the SoC and macOS 27.3 XNU patch series
+# reference symbols that UniXNU-sheng provides with its platform-power, display, GPU and trace
+# archives; this board defines them inertly until those areas select their drivers (CI run 52773233015).
+CONFIG_XNU_EXTRA_LD_ARCHIVES="-Wl,-force_load,{tree}/build/board-hooks/libBoardHooks.a"
