@@ -47,8 +47,8 @@ fastboot --set-active=b
 fastboot reboot
 ```
 
-**期望**：屏幕出现 UEFI 调试文字（白字滚动）或 UniXNU 菜单（标题 “macOS 27.3 (Meizu 21 Note)”，此时还没有内核，
-菜单里只有 Restart / Power off 之类）。**拍照**存到 `evidence/<日期-序号>/`。
+**期望**：屏幕出现 UEFI 调试文字（白字滚动），之后是 UniXNU 菜单或它报「找不到配置」——这一阶段
+`rawdump` 上还没有载荷，菜单能起来就算固件点亮成功。**拍照**存到 `evidence/<日期-序号>/`。
 
 **无论成功失败，测试结束都回槽 a：**
 ```sh

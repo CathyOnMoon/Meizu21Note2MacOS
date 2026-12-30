@@ -64,8 +64,10 @@ of the Meizu 21 Note (m2468) macOS 27.3 port. The firmware platform lives in `ue
 - Do not run `scripts/package.sh` output straight to the phone: `unixnu release` packs the
   payload into `boot.img`, which this bootloader ignores and `boot_b` cannot hold. Use the
   images under `images/`.
-- Do not put a device tree on the ESP. The UEFI prefers a DTB it finds there over its own and
-  the boot dies with a black screen (leluo123 pitfall 1).
+- Do not put a device tree on the ESP. The firmware uses the DTB compiled into the FD
+  (`Platforms/Meizu/m2468Pkg/FdtBlob`, fetched by the preflight script); leluo123's README
+  forbids an ESP DTB (his pitfall 1) and he later found it is never loaded. The ESP holds only
+  the UniXNU payload.
 - Do not edit `unixnu.toml` on a flashed ESP through its 8.3 short name; the long file name is
   destroyed and the menu loses the whole configuration (Meizu 20 finding).
 - Do not flash with the battery below 50 %, and do not trust a flash's "OKAY" as proof: read the

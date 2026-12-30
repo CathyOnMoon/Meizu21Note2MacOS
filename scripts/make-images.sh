@@ -81,6 +81,12 @@ PY
 CFG="m2468_macos"
 OUT="$UNIXNU/out/m2468/$BOARD_OS/$CFG"
 IMAGES="$OUT/images"
+# The defconfig file name of board.toml [kernel] (unixnu defconfig takes the file name, not the stem).
+DEFCONFIG=$("$PYTHON" - "$DEVICE/board.toml" <<'PY'
+import sys, tomllib
+print(tomllib.load(open(sys.argv[1], 'rb'))['kernel']['defconfig'])
+PY
+)
 
 unixnu() { echo "+ $PYTHON $UNIXNU/unixnu $*"; "$PYTHON" "$UNIXNU/unixnu" "$@"; }
 
@@ -91,7 +97,7 @@ echo "kernel:  $WITH_KERNEL"
 echo "images:  $IMAGES"
 if [ "$DRY_RUN" = 1 ]; then
   cat <<EOF
-$PYTHON $UNIXNU/unixnu defconfig $CFG -D $DEVICE
+$PYTHON $UNIXNU/unixnu defconfig $DEFCONFIG -D $DEVICE
 $PYTHON $UNIXNU/unixnu build firmware --uefi $UEFI_ARG -D $DEVICE
 EOF
   [ "$WITH_KERNEL" = 1 ] && echo "scripts/package.sh --os macos-27 --page-size 16k --gpu-backend native --unixnu $UNIXNU --uefi $UEFI_ARG$([ "$INIT_DATA" = 1 ] && echo ' --init-data')$([ "$SKIP_EXTRACT" = 1 ] && echo ' --skip-extract')"
@@ -100,7 +106,7 @@ EOF
 fi
 
 mkdir -p "$IMAGES"
-unixnu defconfig "$CFG" -D "$DEVICE"
+unixnu defconfig "$DEFCONFIG" -D "$DEVICE"
 
 if [ "$WITH_KERNEL" = 1 ]; then
   args=(--os macos-27 --page-size 16k --gpu-backend native --unixnu "$UNIXNU" --uefi "$UEFI_ARG")
