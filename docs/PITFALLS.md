@@ -10,8 +10,8 @@
 | 2 | **ABL 完全忽略 boot 镜像的 ramdisk**，解压后的内核上限约 83.5 MiB（gunzip 窗口 [0x80080000, 0x85580000)）。载荷不能塞进 boot.img，只能放单独的 ESP 分区由 UEFI 读。 | 同上 |
 | 3 | **ABL 自己传设备树**（用 vendor_boot 里的 DTB 做 BoardDtMatch）；boot 镜像里追加 DTB 会不过校验。`append_dtb = false`。 | 同上；leluo123 |
 | 4 | **同槽位连续失败 7 次，ABL 自动掉回 fastboot**；`fastboot --set-active=b` 重置计数。这是「保留 Flyme」的保险：槽 b 的镜像坏了，手机自己回 fastboot，槽 a 的 Flyme 照常。 | 同上（r55d，实测 retry-count 7） |
-| 4a | **本机 E1 实测：槽 b 带着不可启动标记**（`slot-unbootable:b:yes`，同时 `slot-successful:b:yes`，retry-count 6）。`--set-active=b` 在这台机器上会不会清掉标记、ABL 会不会真的启动槽 b：未验证，解锁后第一个要试的事。leluo123 的「slot b 不可靠」大概率就是这个。 | 本机 `fastboot getvar all`（`docs/evidence/`） |
-| 5 | leluo123 记录「**slot b 不可靠**，刷完必须 `--set-active=a`」；魅族 20/21 的移植则一直用 boot_b 成功。21 Note 的槽 b 只能真机验证。 | leluo123/m2468-uefi README |
+| 4a | **本机 E1 实测：槽 b 带着不可启动标记**（`slot-unbootable:b:yes`，同时 `slot-successful:b:yes`，retry-count 6）。**E4 实测：刷 `boot_b` 就清掉了它**——刷写把该槽复位为 `unbootable:no` / `successful:no` / `retry-count:7`，ABL 正常启动槽 b。leluo123 的「slot b 不可靠」至少不是这个标记造成的。 | 本机 E1 / E4，`docs/evidence/e1-…`、`e4-boot1-…` |
+| 5 | leluo123 记录「**slot b 不可靠**，刷完必须 `--set-active=a`」；魅族 20/21 的移植则一直用 boot_b 成功。21 Note 的槽 b 已在 E4 实测可用（刷写清掉不可启动标记，ABL 正常启动它）。 | leluo123/m2468-uefi README |
 | 6 | 固件 **`ENABLE_SECUREBOOT=0`**：=1 时 LoadImage 会拒签。 | 魅族 20 UniXNU 移植 |
 | 7 | `disable_gunyah_watchdog = true` 必须设，否则重载内核几秒后被看门狗打断。 | leluo123 |
 | 8 | FD 的 `base`/`size`（0xA7100000 / 0x300000）编译进 BootShim，换机型要重算；打包时驱动会核对。 | leluo123；UniXNU `uefi-firmware.md` |
@@ -44,6 +44,9 @@
 | 25 | UniXNU 菜单找配置的顺序：先自己所在的卷，再遍历所有 SimpleFileSystem 卷——这就是 rawdump 上的 FAT 能被发现的原理（`package/UniXNUPkg/Library/UniXNULib/Config.c`）。 | 无需 `UniXNURamDiskDxe` 也能起，但按官方要求保留它 |
 | 26 | 上游 DarwinBoot 不解压内核成员：魅族 20 移植的 `kernel_compression = "lzma"` 是他们自己改的，本仓库的 kernel.macho 必须原样放进 128 MiB 的 ESP。 | 内核太大时要另想办法 |
 | 27 | GitHub 未登录 API 配额 60 次/小时，搜索接口在本网络下几乎必失败；`/search/*` 结果不可信。 | 用 `raw.githubusercontent.com`、HTML 页面和本地克隆 |
-| 28 | **本机 E1 实测：引导程序是锁的**（`unlocked:no`、`lock_state:locked`、`secure:yes`、`Device critical unlocked: false`；Android 侧 `ro.boot.flash.locked=1`、`verifiedbootstate green`）。锁定状态下 `fastboot flash` 一律被拒。**魅族 21 Note 没有官方解锁**：第三方途径只有两类——(a) 9008/EDL 用 QPST 读 `frp` 分区、把 `frp` 标志后的 `01` 改 `00` 刷回，再 `fastboot flashing unlock`（ODM 类机型，清空数据）；(b) 付费商家代解（meizubl.com 之类，约 ≤150 元）。风险：引导文件来源、EDL 误操作、封机、失保。机主 2026-12-30 决定**暂不解锁**。 | 本机 E1；[ROM基地教程](https://m.romjd.com/jiaocheng/content/27916)、[2026 全品牌 BL 解锁状态汇总](https://github.com/AdaUnlocked/2026-All-Brands-Bootloader-Unlock-Status) |
+| 28 | **本机 E1 实测：引导程序是锁的**（`unlocked:no`、`lock_state:locked`、`secure:yes`、`Device critical unlocked: false`；Android 侧 `ro.boot.flash.locked=1`、`verifiedbootstate green`）。锁定状态下 `fastboot flash` 一律被拒。**魅族 21 Note 没有官方解锁**：第三方途径只有两类——(a) 9008/EDL 用 QPST 读 `frp` 分区、把 `frp` 标志后的 `01` 改 `00` 刷回，再 `fastboot flashing unlock`（ODM 类机型，清空数据）；(b) 付费商家代解（meizubl.com 之类，约 ≤150 元）。风险：引导文件来源、EDL 误操作、封机、失保。机主先决定暂不解锁，随后于 2026-12-30 经第三方途径解锁（E1b 复核：`unlocked:yes`、`Device critical unlocked: true`，分区表不变，数据已清空）。 | 本机 E1；[ROM基地教程](https://m.romjd.com/jiaocheng/content/27916)、[2026 全品牌 BL 解锁状态汇总](https://github.com/AdaUnlocked/2026-All-Brands-Bootloader-Unlock-Status) |
 | 29 | **`rawdump` 实际 256 MiB**（0x10000000），不是 leluo123 写的 128 MB——他只用了前一半。载荷卷按 256 MiB 做（`board.toml [payload] size_mib = 256`）。`boot_a/b` 各 96 MiB、`recovery_a/b` 各 100 MiB，和魅族 20 一致。 | 本机 E1 `fastboot getvar all` |
 | 30 | `adb` 一连上电脑，`adb devices` 就会把序列号打到终端；抓日志、写证据前先把 `serialno` / `chipid` / `socid` 行脱敏，原始文件只留在本机 `~/Projects/m2468/evidence/`，仓库里只放脱敏副本。 | 本机 E1 |
+| 31 | **21 Note 的 ABL 不配置 SPMI 总线**：UEFI 里 `PmicDxeLa` 一探测 PMIC 就同步异常（本机启动 1 实测：`Synchronous Exception at 0xC46BD840`，SPMI.dll+0x3840 ← PmicDxe.dll+0xD044 ← DxeCore.dll；`SPMI.inf(258)`）。`PmicDxe` 在 APRIORI 里，它崩了后面的 DXE 全不执行。leluo123 的做法是关掉 `PmicDxe`（`uefi-m2468` `7d93e91` 起照做）。代价：没有 `PmicGpioProtocol`，`ButtonsDxe` 可能跟着崩（启动 2 验证）。魅族 20 同一驱动开着能启动，差别在 ABL。 | 本机 E4 启动 1；leluo123 `04_突破报告` |
+| 32 | **刷写和 `--set-active=<槽>` 都会复位目标槽的元数据**（`successful` → `no`，`retry-count` → `7`）。回到槽 a 之后槽 a 也是 `successful:no`，要让 Flyme 完整启动一次重新标记，不要回槽后马上断电。一次失败启动 + 一次组合键进 fastboot 会让计数 7 → 5。 | 本机 E4 |
+| 33 | **固件没有超时、没有温度管理**：崩溃后死循环，屏幕停在日志上（启动 1 停了约 9 分钟，未发热）。每次固件测试控制在 3 分钟内，由人长按电源结束。固件不写闪存（FD 无可写变量区），死循环本身对手机无害。 | 本机 E4 |

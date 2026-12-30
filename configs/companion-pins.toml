@@ -17,6 +17,7 @@ commit = "2ff51c48d99817a3ae586108388e8a3af4cd219b"
 
 [companion.uefi]
 # Owned by the owner of this repository (a fork of UniXNU/uefi-sheng at f8cd5789f33614fabee0901fbb512b050efbaa58
-# with Platforms/Meizu/m2468Pkg).
+# with Platforms/Meizu/m2468Pkg). 7d93e91 drops PmicDxeLa from the volume after boot 1 of
+# 2026-12-30 (PmicDxe -> SPMIDxe synchronous exception on this phone; docs/STATE.md).
 repository = "uefi-m2468"
-commit = "0ae400d8060004a2bf875a408928fbbd63ddaf9c"
+commit = "7d93e911249df083bedae5c99ba009d6d78cac6d"

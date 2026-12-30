@@ -1,6 +1,6 @@
 # 硬件清单 — 魅族 21 Note（m2468，M468Q）
 
-每一条都注明来源。分区、槽位、引导程序状态已于 2026-12-30 在阶段 E1 实测（`fastboot getvar all`，脱敏副本在 `docs/evidence/`）；其余标「待实测」的仍要到真机阶段用原厂设备树核对。
+每一条都注明来源。分区、槽位、引导程序状态已于 2026-12-30 在阶段 E1 实测、解锁后 E1b 复核、E4 首次启动补充了 ABL 对槽位的处理（`fastboot getvar all`，脱敏副本在 `docs/evidence/`）；其余标「待实测」的仍要到真机阶段用原厂设备树核对。
 
 | 项目 | 值 | 来源 |
 |---|---|---|
@@ -58,12 +58,16 @@ UEFI 栈 0xA7000000–0xA7F00000，FD 在 0xA7100000（3 MiB），内核窗口 0
 
 `max-download-size` 768 MiB；存储 `SM_ UFS`；`product: kalama`；`hw-revision: 20000`。
 
-## 引导程序状态（E1 实测）
+## 引导程序状态（E1 / E1b / E4 实测，2026-12-30）
 
-- **锁定**：`lock_state:locked`、`unlocked:no`、`secure:yes`、`Device unlocked: false`、`Device critical unlocked: false`、`Verity mode: true`；
-  Android 侧 `ro.boot.flash.locked=1`、`verifiedbootstate green`、`vbmeta.device_state locked`、`veritymode enforcing`。
-  **锁定状态下 `fastboot flash` 一律被拒**；魅族 21 Note 没有官方解锁（`PITFALLS.md` 第 28 条）。
-- 槽位：`current-slot:a`；槽 a `successful=yes`、`unbootable=no`；**槽 b `unbootable=yes`、`successful=yes`**；两边 `retry-count 6`，`slot-count 2`。
+- E1 时**锁定**：`lock_state:locked`、`unlocked:no`、`Device unlocked: false`、`Device critical unlocked: false`（Android 侧 `ro.boot.flash.locked=1`、
+  `verifiedbootstate green`）。魅族 21 Note 没有官方解锁（`PITFALLS.md` 第 28 条）；机主当天经第三方途径解锁。
+- **E1b 解锁后**：`lock_state:unlocked`、`unlocked:yes`、`Device unlocked: true`、`Device critical unlocked: true`；`secure:yes`、`Verity mode: true` 仍是原值；
+  分区表与 E1 完全一致；Flyme 12.7.0.0A 正常启动。
+- 槽位（E1）：`current-slot:a`；槽 a `successful=yes`、`unbootable=no`；槽 b `unbootable=yes`、`successful=yes`；两边 `retry-count 6`，`slot-count 2`。
+- ABL 对槽位元数据的处理（E4 实测）：刷某槽的 `boot_<槽>` → 该槽 `unbootable=no`、`successful=no`、`retry-count=7`（槽 b 的不可启动标记就是这样清掉的）；
+  `--set-active=<槽>` → 目标槽同样复位并真的被启动；一次失败启动 + 一次组合键进 fastboot 让计数 7 → 5；回槽 a 后槽 a 也是 `successful=no`，
+  要等 Flyme 完整启动一次由系统重新标记。
 - `fastboot boot` 返回 `unknown command`（E3 实测）：ABL 裁掉了 CmdBoot，和魅族 20 一致。
 - 固件：Flyme 12.7.0.0A（Android 16，SDK 36），`kernel:uefi`，`fastboot-reason:key`。
 
@@ -77,3 +81,6 @@ XBL → ABL（读 boot_<当前槽>；忽略 ramdisk，不追加 DTB，自带 ven
     → DarwinBoot 加载 Payloads/kernel.macho + kernel.macho.adt
     → XNU（macOS 27.3）
 ```
+
+E4 启动 1（2026-12-30）实测到第三行：ABL 加载并启动了 `boot_b` 里的 boot.img，UEFI 的 SEC 和 DXE 核心运行，
+调试文字画在 bootloader 的帧缓冲上；随后崩在高通 `PmicDxeLa` 驱动（`docs/STATE.md`）。UFS → rawdump → 菜单之后各步尚未跑到。

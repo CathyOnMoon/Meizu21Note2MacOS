@@ -1,0 +1,69 @@
+# Stage E4, boot 1 — Meizu 21 Note (M468Q), 2026-12-30. First boot of the project's firmware on the device.
+# Image: boot.img of CI run 52681280841 (uefi-m2468 0ae400d8060004a2bf875a408928fbbd63ddaf9c, Binaries 036ba9f7),
+#        1286144 bytes, sha256 9f969f49dbdf70ac3b7f31e94b9692bacbc2e877eea32ae040ddaeb656a226e6.
+# Device: bootloader unlocked by the owner (third-party route, see docs/PITFALLS.md 28), on slot a before the test.
+# Order: getvar checks -> flash boot_b -> set-active=b -> getvar -> reboot -> photo -> hold power -> fastboot -> getvar.
+# Every write below was confirmed by the owner one command at a time.
+
+## fastboot flash boot_b images/boot.img
+Fetching super (offset=0, size=100000)             FAILED (fetch:super:0x00000000:0x00100000 request failed: remote: 'unknown command')
+Failed to fetch first 1048576 bytes of super partition
+Sending 'boot_b' (1256 KB)                         OKAY [  0.030s]
+Writing 'boot_b'                                   OKAY [  0.011s]
+Finished. Total time: 0.071s
+
+## Slot state right after the flash (the ABL resets the flashed slot): unbootable no (was yes), successful no (was yes), retry-count 7 (was 6).
+
+## fastboot --set-active=b
+Setting current slot to 'b'                        OKAY [  0.036s]
+Finished. Total time: 0.040s
+
+## fastboot getvar after set-active
+current-slot: b
+slot-unbootable:a: no
+slot-successful:a: yes
+slot-retry-count:a: 6
+slot-unbootable:b: no
+slot-successful:b: no
+slot-retry-count:b: 7
+unlocked: yes
+
+## fastboot reboot
+reboot issued at 20:02:25
+Rebooting                                          OKAY [  0.000s]
+Finished. Total time: 0.000s
+
+## What the panel showed (photo docs/evidence/e4-boot1-screen-2026-12-30.jpg, cropped; owner's observation: white text, unchanged, no heat)
+# Transcribed from the photo (DEBUG_ERROR level text drawn by FrameBufferSerialPortLib):
+#   - many "InstallProtocolInterface: <GUID> <GUID>" lines (DXE core dispatching drivers)
+#   - "SPMI bus being probed" x3
+#   - "Synchronous Exception at 0x00000000C46BD840"
+#       PC 0xC46BD840 (SPMI.dll +0x3840)   [0] SPMI.dll      x6 frames (0xC46BC39C, 0xC46B110C, 0xC46BCDC0, 0xC46BBFC8, 0xC46BBE28)
+#       PC 0x3F7ED044 (PmicDxe.dll +0xD044) [1] PmicDxe.dll  x6 frames (0x3F7EE34C, 0x3F83BF0, 0x3F83B14, 0x3F7227C, 0x3F6E688, 0x3F6F240)
+#       PC 0xC6B6E28 (DxeCore.dll +0x1210)  [2] DxeCore.dll  x6 frames
+#     image lines: [0] .../QcomPkg/Drivers/SPMI/SPMI/EB/LA/SPMI.inf(258)
+#                  [1] .../QcomPkg/Drivers/PmicDxe/LA/PmicDxe.inf(4452)
+#                  [2] .../MdeModulePkg/Core/Dxe/DxeMain/DxeMain.inf(2463)
+#     X0 0x0000000000000005 (the EFI status/argument), registers dumped, then CpuDeadLoop (the log stays on screen)
+# Meaning: SEC and DXE core run; the vendor PmicDxeLa calls SPMIDxe and dies there. This is the crash leluo123 documented
+# for this phone (04_突破报告: the 21 Note ABL leaves the SPMI arbiter unconfigured; "先关 PmicDxe"); his final
+# package has PmicDxe commented out in DXE.inc and APRIORI.inc.
+
+## Back in fastboot at 20:11:12 (owner held power, then volume down + power)
+current-slot: b
+slot-unbootable:b: no
+slot-successful:b: no
+slot-retry-count:b: 5
+slot-unbootable:a: no
+slot-successful:a: yes
+slot-retry-count:a: 6
+
+## Return to slot a (20:12:47, each command confirmed by the owner; unlocked yes and current-slot b checked first)
+Setting current slot to 'a'                        OKAY [  0.036s]
+current-slot: a   slot-successful:a: no   slot-unbootable:a: no   slot-retry-count:a: 7   (was successful yes, retry-count 6: set-active resets the target slot too)
+reboot to Flyme issued at 20:12:59                 OKAY [  0.000s]
+
+## Interpretation
+SEC, memory init and the DXE core run; the debug log is drawn on the splash framebuffer. The crash is in the vendor PmicDxeLa
+driver calling SPMIDxe; the firmware dead-loops there. It writes nothing to flash (the FD has no variable store: PcdEmuVariableNvModeEnable).
+Fix under test in boot 2: uefi-m2468 7d93e911249df083bedae5c99ba009d6d78cac6d drops PmicDxeLa from DXE.inc and APRIORI.inc.

@@ -3,8 +3,8 @@
 > **Meizu 21 Note（m2468，M468Q，骁龙 8 Gen 2 / SM8550）原生运行 macOS 27.3 的 UniXNU 移植。**
 > 目标：能登录 Apple 账户、使用 App Store 的桌面 macOS；Flyme 原样保留在槽位 a，双系统共存。
 >
-> **Current status: stage E — the firmware-only boot image builds in CI ([run 52681280841](https://github.com/CathyOnMoon/Meizu21Note2MacOS/actions/runs/52681280841)). The device was measured on 2026-12-30 (E1): boot_b 96 MiB, rawdump 256 MiB, `fastboot boot` stripped — and the **bootloader is locked**, with no official unlock for this model, so nothing can be flashed yet. See [docs/STATE.md](docs/STATE.md).**
-> Nothing on this phone has been written to. See [docs/STATE.md](docs/STATE.md)（中文）/ [State](docs/STATE.md).
+> **Current status: stage E4 — the firmware runs on the device. The first boot image ([run 52681280841](https://github.com/CathyOnMoon/Meizu21Note2MacOS/actions/runs/52681280841)) was started by the bootloader on 2026-12-30, got through SEC and the DXE core and drew its log on the panel, then crashed in the vendor PMIC driver (boot 1). The second image drops that driver; boot 2 is next. See [docs/STATE.md](docs/STATE.md) (中文).**
+> Only `boot_b` and the slot metadata have ever been written; `boot_a` and every boot-chain partition are untouched, Flyme is the daily system on slot a.
 
 这是 **UniXNU** 生态里的一个「格式 2」设备仓库：`board.toml` 描述板子，UniXNU 的构建驱动
 把三层配置（arm64e 架构 → SM8550 芯片 → macOS 27.3 系统）和本仓库叠加，编出 UEFI 固件、
@@ -17,7 +17,7 @@ XNU 内核和启动镜像。固件在配套仓库 `uefi-m2468`（本仓库所有
 
 ## 为什么是「两段式」启动
 
-魅族的 ABL（Android 引导程序）有几条硬约束（魅族 20 上逆向并实测；21 Note 上已实测的是第 1 条，其余待验证）：
+魅族的 ABL（Android 引导程序）有几条硬约束（魅族 20 上逆向并实测；21 Note 上已实测第 1 条，以及刷写 / 切槽会复位槽位元数据并启动该槽；gunzip 上限和计数归零回退仍待验证）：
 
 - `fastboot boot` 被裁掉，测试镜像**只能刷进分区**；
 - ABL 完全忽略 boot 镜像里的 ramdisk，解压后的内核上限约 83.5 MiB；
@@ -79,7 +79,7 @@ scripts/make-images.sh --uefi ../uefi-m2468 --kernel --init-data   # + esp.img +
 | 阶段 | 内容 | 状态 |
 |---|---|---|
 | 0 | 仓库、固件板级包、CI | ✅ 进行中（本仓库） |
-| 1 | 固件点亮屏幕：UEFI 文字 / UniXNU 菜单 | ⏳ 等首次真机 |
+| 1 | 固件点亮屏幕：UEFI 文字 / UniXNU 菜单 | 🔶 启动 1 出了 UEFI 文字（到 DXE 核心，崩在 PMIC 驱动）；等启动 2 |
 | 2 | DarwinBoot → XNU 内核入口（自动复位验证） | ⏳ |
 | 3 | 显示（复用 bootloader 帧缓冲）、触控（Goodix Berlin） | ⏳ |
 | 4 | GPU（Adreno 740 + NativeMetal）、Wi-Fi/蓝牙、音频、电源 | ⏳ |
