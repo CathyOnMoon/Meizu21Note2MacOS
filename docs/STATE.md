@@ -73,7 +73,7 @@
 2. **菜单按键输入**：`[Bds] Connect ConIn failed – Not Found!!!`，音量键现在不能选菜单项。前提是固件自己把 SPMI arbiter 配好（之后 `PmicDxeLa`、`ButtonsDxe` 才能回来），或者走 OTG 键盘（`UsbKbDxe` 在固件里）。
 3. **ABL 的另两条仍是魅族 20 结论**：83.5 MiB gunzip 上限、retry-count 归零自动回 fastboot（本机只测到 7 → 5 / 7 → 6）。
 4. **UEFI 内存图**：沿用魅族 20；21 Note 运行时设备树里没有 ADSP MHI / Global Sync / TZ Stat 三块 no-map 区，待核对。
-5. **内核档**（进行中，截至 2026-12-31 01:05）。每次执行 10–25 分钟，另外还要排 runner（排到约 15 分钟会被放弃、重新派发）：
+5. **内核档**（进行中，截至 2026-12-31 01:30）。每次执行 10–25 分钟，另外还要排 runner（排到约 15 分钟会被放弃、重新派发）：
 
    | 执行 | run | 停在哪 | 处理 |
    |---|---|---|---|
@@ -85,9 +85,10 @@
    | 6 | 52782032856 | **XNU 链接通过**；预链接要求板级 bring-up 补丁 | `323c473` 移植 `UniXNU-sheng` 的设备补丁序列 |
    | 7 | 52790965819 | 预链接：`Chained fixup imports are not supported` | `235b7ce` 桩改强定义（`PITFALLS.md` 第 39 条） |
    | 8 | 52795062538 | 最终链接：`sheng_dump_user_backtrace` 重复定义（bring-up 补丁自己定义了它） | `56ad38a` 删掉这条桩（剩 15 个） |
-| 9 | — | 派发中 | |
+| 9 | 52797598267 | **预链接通过**（136 MiB 的 MH_FILESET 内核，配对完整、无缺项）；载荷步骤生成设备树时失败：`board.toml [adt]` 的表写法不对 | `1931c8f` 修 `[adt]`，加本机预检 `check-adt.py` |
+| 10 | — | 派发中 | |
 
-   本机有两个几秒钟的预检，派发前先跑：`scripts/check-xnu-patches.py`（183 个补丁能否打上）、`scripts/check-board-hooks-link.py`（钩子归档是否零 import）。
+   本机有三个几秒钟的预检，派发前先跑（CI 在 images 步骤前也会跑后两个）：`scripts/check-xnu-patches.py`（183 个补丁能否打上）、`scripts/check-board-hooks-link.py`（钩子归档是否零 import）、`scripts/check-adt.py`（载荷的设备树能否生成）。
 6. **触摸**：主线 Linux 移植里不通（硬件级）。macOS 下大概率靠按键 / USB。
 7. **持久存储**：macOS 根卷放哪里未解（`RISK.md` 第 1 条）。
 
@@ -95,7 +96,7 @@
 
 | 步骤 | 谁做 | 内容 |
 |---|---|---|
-| 内核档 CI | 代理 | 第 9 次派发中（secret 种子）；失败就按日志修，成功后下载、核对 SHA256SUMS 与大小（`esp.img` ≤ 256 MiB、`boot.img` ≤ 96 MiB）并记录。`UNIXNU_LAB_PASSWORD` 未设时 Data 种子用默认密码 `password`（首次登录后改） |
+| 内核档 CI | 代理 | 第 10 次派发中（secret 种子）；失败就按日志修，成功后下载、核对 SHA256SUMS 与大小（`esp.img` ≤ 256 MiB、`boot.img` ≤ 96 MiB）并记录。`UNIXNU_LAB_PASSWORD` 未设时 Data 种子用默认密码 `password`（首次登录后改） |
 | 菜单按键输入 | 代理 | 根因是 SPMI：`ButtonsDxe` 依赖 `PmicDxeLa` 的两个协议，且经 SPMI 读 SDAM 按键。两条路：固件自己配置 SPMI arbiter，或加 USB 键盘路径 |
 | 阶段 2 刷写 | 你 + 代理 | 第一次写 `rawdump`（256 MiB，`esp.img`）单独一轮确认 + 风险说明；`boot_b` 若固件不变则不用重刷 |
 
@@ -129,3 +130,7 @@
 - **2026-12-31** 00:46–00:57 第 8 次执行（run 52795062538）：本机预检在 CI 里通过；最终链接报 `sheng_dump_user_backtrace` 重复定义——
   设备补丁序列的 bring-up 补丁自己在 `osfmk/kern/exception.c` 里定义了它，强定义的桩不能和它共存（这正是新约定的预期行为）。
   删掉这条桩（`56ad38a`，剩 15 个），并把预链接的诊断记录加进日志 artifact。第 9 次派发。
+- **2026-12-31** 01:00–01:16 第 9 次执行（run 52797598267）：**预链接通过**——`kernel.macho` 是 136 MiB 的 MH_FILESET 内核，配对完整、无缺项；
+  载荷步骤跑完入口探针、加密封印、设备树编译，在生成 ADT 时失败：`[adt.defaults.u32]` 里的 `kern.maxvnodes` 没加引号（TOML 当成子表），
+  `[adt.buttons]` 没按类型分表。修正 `board.toml`（`1931c8f`），新增本机预检 `scripts/check-adt.py`（旧 `board.toml` 一秒复现该错误），
+  CI 改为「board host checks」一步跑两个预检。第 10 次派发。
