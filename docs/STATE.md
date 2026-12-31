@@ -6,9 +6,10 @@
 UEFI 读到了 `rawdump` 上的载荷卷，UniXNU 菜单列出内核条目并自动进入；DarwinBoot 读完 136 MiB 内核后在窗口检查处拒绝——
 菜单回报 `'macOS 27.3 (Meizu 21 Note)' returned: Bad Buffer Size`，内核没有运行。根因是 `board.toml [payload.adt]` 漏了
 `packed_data_ramdisk = true`（设备树写 `RAMDisk`，加载器把打包的 32 GiB Data 种子按逻辑大小展开），已修并给 `check-adt.py`
-加了加载器算法重放；重编已通过（内核档第 11 次执行 run 52879445619，09:56），新 `esp.img` 已核对。下一步：第二次刷 `rawdump`（只刷它）——每条写命令单独一轮确认。**
+加了加载器算法重放；重编通过（内核档第 11 次执行 run 52879445619），**第 2 轮刷写后内核启动了**（10:20，内核启动 4）：DarwinBoot 退出启动服务、跳转成功，内核跑到次核上线处停在一个 DEVELOPMENT 断言
+（sheng 补丁的 `sheng_sigp_recover` 与 Apple 的 `SIGPdisabled` 断言之间的竞态）。已加板级补丁 `zzzzz-m2468-sigp-recovered-assert.patch`（链上第 184 个），下一步：内核档第 12 次执行 → 第 3 轮刷 `rawdump`——每条写命令单独一轮确认。**
 **引导程序已由机主解锁**（2026-12-30，第三方途径），每次写之前都复核 `fastboot getvar unlocked` = `yes`。Flyme 在槽 a。
-09:16 回槽 a 重启回 Flyme。仓库 secret `UNIXNU_UNIQUE_CHIP_ID` 已设（本机 chipid 的 SHA-256 前 8 位，数值不在任何文件里）。
+第 2 轮后机主选择先留在 fastboot / 槽 b。仓库 secret `UNIXNU_UNIQUE_CHIP_ID` 已设（本机 chipid 的 SHA-256 前 8 位，数值不在任何文件里）。
 
 仓库：<https://github.com/CathyOnMoon/Meizu21Note2MacOS>（本仓库，topic `unixnu`）、
 <https://github.com/CathyOnMoon/uefi-m2468>（固件，`UniXNU/uefi-sheng` 的 fork，默认分支 `m2468`）。
@@ -52,7 +53,8 @@ UEFI 读到了 `rawdump` 上的载荷卷，UniXNU 菜单列出内核条目并自
 | **阶段 2 镜像（第 2 轮用）** | `esp.img` 268,435,456 字节（= `rawdump` 的 256 MiB），run 52879445619 | sha256 `291d63f8…`；`boot.img` 1,232,896 字节 sha256 `88a8e584…`（108 个模块，与启动 3 的镜像同一份清单，`scripts/check-images.py` 通过；不刷）；`kernel.macho` 142,721,024 字节 sha256 `501f9962…`。与第 1 轮上机的 run 52801980351（`esp.img` `9415073e…`）唯一的预期差别是卷内设备树：`/chosen/memory-map` 由 `RAMDisk` 变成 `PackedRAMDisk`；Data 种子走缓存，逐字节相同（`8584cd3a…`）。载荷卷内容用 mtools 核对：`EFI/UniXNU/unixnu.toml`（条目「macOS 27.3 (Meizu 21 Note)」，倒计时 5 秒）+ `Payloads/kernel.macho`（打完入口探针、重新封印后 sha256 `59b0a055…`）、`kernel.macho.adt`、`kernel.macho.trustcache`、`kernel.macho.gpuaddon`、`scratch-data.img`。本地副本 `~/Projects/m2468/images/kernel-run-52801980351/`（含首次安装的 Data 种子） |
 | **阶段 2 刷写（第 1 轮）** | ✅ 2026-12-31 08:52 | 只写 `rawdump`（`esp.img` 268,435,456 字节 = 分区 256 MiB，Sending 6.194 s / Writing 0.173 s OKAY），`boot_b` 没动；逐条确认：flash → `--set-active=b` → reboot；两次启动测试都在 3 分钟左右由机主结束回 fastboot；09:16 `--set-active=a` + reboot |
 | **内核启动 1 / 2** | ✅ **UEFI 读到 `rawdump`、菜单列出内核条目** | 启动 1（08:53:30，机主口述）、启动 2（09:01:18，33 秒录像逐帧）：菜单 `config: \EFI\UniXNU\unixnu.toml`，条目「macOS 27.3 (Meizu 21 Note) xnu」，倒计时 5 秒自动进入，日志显示内核文件打开、读取全部 Success，然后菜单重绘停在 `'…' returned: Bad Buffer Size`（倒计时停止，不循环）。没有阶段色条：内核没跑。`docs/evidence/e5-kernel-boot1-2026-12-31.txt` + 2 张裁剪帧 |
-| 回槽 a | ✅ 四次 | 每次都 `--set-active=a` + `reboot`，经机主确认；四次 Flyme 都正常启动（adb `sys.boot_completed=1`、槽 `_a`；第四次 09:16 重启，约 4 分半后 adb 回来，比前几次慢——切槽后的第一次开机） |
+| **内核启动 3 / 4**（第 2 轮，10:10 / 10:20） | ✅ **内核跑起来了**（启动 4） | 启动 3 停在固件 DXE 调度的 `DALTLMM.efi` 之后（偶发：同一份 `boot_b` 其它 4 次都到了菜单，且这时还没读 `rawdump`）；启动 4：菜单 → 倒计时 → `NBOOT: hand-off to the kernel` → `Exiting boot services` → 内核自己的文字和恐慌屏：`cpu_common.c:946 Assertion failed: getCpuDatap()->cpu_signal == SIGPdisabled (0x8 == 0x80000000)`。符号化：`processor_start_thread → processor_cpu_reinit → assert_ml_cpu_signal_is_enabled(false)`，即次核上线时。`docs/evidence/e5-kernel-boot4-2026-12-31.txt` |
+| 回槽 a | ✅ 四次（第 2 轮后机主选择先留在槽 b） | 每次都 `--set-active=a` + `reboot`，经机主确认；四次 Flyme 都正常启动（adb `sys.boot_completed=1`、槽 `_a`；第四次 09:16 重启，约 4 分半后 adb 回来，比前几次慢——切槽后的第一次开机） |
 | 文档 | README / AGENTS / HARDWARE / PITFALLS / FLASHING / RISK / 本页 | — |
 
 ## 真机实测的 ABL 行为（21 Note，本机）
@@ -86,7 +88,9 @@ UEFI 读到了 `rawdump` 上的载荷卷，UniXNU 菜单列出内核条目并自
    `DarwinBoot.c` 返回 `EFI_BAD_BUFFER_SIZE` 的四条路径里，命中的是 `used > window − 32 MiB`：设备树 `/chosen/memory-map` 写的是
    `RAMDisk`（整体展开），而 Data 种子是 `DBRDISK1` 打包格式（逻辑 32 GiB、实际 21 MiB），加载器按 32 GiB 算——used 32,904.9 MiB 对窗口 6144 MiB。
    写成 `PackedRAMDisk` 时同一算法得 used 157.0 MiB。原因：`board.toml [payload.adt]` 漏了 `packed_data_ramdisk = true`（参考板都有；阶段 B 建仓库时的遗漏）。
-   已修；`check-adt.py` 现在重放加载器的 memory-map 与窗口规则，拿手机上跑的那份 `board.toml` 跑就报出这条原因。还没回答的：内核入口的蓝条、开 MMU 前的品红条出不出来（`docs/FLASHING.md` 第 3 节）；之后内核盲跑（阶段 2 没有显示驱动）到 `autoreset=180` 自己复位。固件和内核都没有温度管理，照旧 ≤ 3 分钟、人守着。
+   已修；`check-adt.py` 现在重放加载器的 memory-map 与窗口规则，拿手机上跑的那份 `board.toml` 跑就报出这条原因。
+   **第 2 轮（内核启动 4，10:20）已回答：DarwinBoot 把内核装进内存并跳转成功，内核跑到次核上线。** 停在 Apple 的 DEVELOPMENT 断言：新核的 `cpu_signal` 是 `SIGPast`(0x8) 且 `SIGPdisabled` 已被清——是设备补丁序列里 sheng 的 `sheng_sigp_recover()` 替它清的（别的核在新核 `cpu_machine_init` 之后那几条指令的窗口里给它发了 IPI）。功能上无害，但开发版内核会停。修法：板级补丁 `patches/xnu-12377/zzzzz-m2468-sigp-recovered-assert.patch`（恢复时记位，断言放行被恢复的核；`check-xnu-patches.py` 184 个全部可打）。还没回答的：断言之后内核能走多远（阶段 2 没有存储/根卷驱动，预期走到等根设备或 `autoreset=180`）。固件和内核都没有温度管理，照旧 ≤ 3 分钟、人守着。
+   另：内核启动 3 停在固件 DXE 调度 `DALTLMM.efi` 之后（菜单之前、读 `rawdump` 之前），同一份固件其它 4 次都过了——记为偶发；再出现就是确定性问题。
 
    内核档 CI 的十次执行（2026-12-30 22:34 – 12-31 01:47）。每次执行 10–25 分钟，另外还要排 runner（排到约 15 分钟会被放弃、重新派发）：
 
@@ -112,8 +116,8 @@ UEFI 读到了 `rawdump` 上的载荷卷，UniXNU 菜单列出内核条目并自
 
 | 步骤 | 谁做 | 内容 |
 |---|---|---|
-| 内核档重编（第 11 次执行） | 代理 | `board.toml` 加 `packed_data_ramdisk = true` 后重新派发内核档（Data 种子走缓存，不再新建）；产物下载后核对 SHA256SUMS、`check-images.py`、mtools 读卷内设备树是否 `PackedRAMDisk`、`check-adt.py --kernel … --ramdisk …` 重放 |
-| 阶段 2 刷写（第 2 轮） | 你 + 代理 | 手机进 fastboot → 只读复核（`unlocked` = yes、当前槽 a、`partition-size:rawdump` = 256 MiB）→ 逐条确认：`fastboot flash rawdump esp.img` → `--set-active=b` → `reboot`。`boot_b` 仍保留启动 3 的镜像不重刷。看菜单回报：出现阶段色条 = 内核在跑；仍是 `returned: …` = 加载器的新一条拒绝，记下文字。测试 ≤ 3 分钟 → 长按电源 → 音量下 + 电源进 fastboot → `--set-active=a` → `reboot`。`UNIXNU_LAB_PASSWORD` 未设，Data 种子里的账户 `unixnu` 密码是默认的 `password`（首次登录后改） |
+| 内核档重编（第 12 次执行） | 代理 | 带板级补丁 `zzzzz-m2468-sigp-recovered-assert.patch` 重新派发内核档（Data 种子走缓存）；产物下载后核对 SHA256SUMS、`check-images.py`、mtools、`check-adt.py` 重放；卷内 `kernel.macho` 里确认新符号 `sheng_sigp_recovered_mask`（`nm`） |
+| 阶段 2 刷写（第 3 轮） | 你 + 代理 | 手机进 fastboot → 只读复核（`unlocked` = yes、当前槽 a、`partition-size:rawdump` = 256 MiB）→ 逐条确认：`fastboot flash rawdump esp.img` → `--set-active=b` → `reboot`。`boot_b` 仍保留启动 3 的镜像不重刷。看恐慌屏：不再是 `cpu_common.c:946` 的断言 = 补丁生效；拍下整屏（新断言 / 新 panic 文字决定下一步）。测试 ≤ 3 分钟 → 长按电源 → 音量下 + 电源进 fastboot → `--set-active=a` → `reboot`。`UNIXNU_LAB_PASSWORD` 未设，Data 种子里的账户 `unixnu` 密码是默认的 `password`（首次登录后改） |
 | 菜单按键输入 | 代理 | 根因是 SPMI：`ButtonsDxe` 依赖 `PmicDxeLa` 的两个协议，且经 SPMI 读 SDAM 按键。两条路：固件自己配置 SPMI arbiter，或加 USB 键盘路径 |
 
 ## 证据目录约定
@@ -168,4 +172,13 @@ UEFI 读到了 `rawdump` 上的载荷卷，UniXNU 菜单列出内核条目并自
   **下一步：内核档第 11 次执行 → 第二次刷 `rawdump`。**
 - **2026-12-31** 09:33–09:56 内核档第 11 次执行（run 52879445619）**通过**：Data 种子走 Actions 缓存（与上次逐字节相同，没有再建一个种子），`esp.img` 268,435,456 字节 sha256 `291d63f8…`，
   SHA256SUMS 全部核对；`check-images.py` 通过，108 个模块与启动 3 一致；mtools 读卷：`unixnu.toml` 不变，卷内 `kernel.macho` 的 sha256 与封印记录一致（`4d3da196…`），
-  设备树 `/chosen/memory-map` = `PackedRAMDisk` / `TrustCache` / `GpuAddon`，窗口 6144 MiB；`check-adt.py --kernel … --ramdisk …` 重放 used 157.0 MiB。**下一步：第 2 轮刷 `rawdump`（只刷它）。**
+  设备树 `/chosen/memory-map` = `PackedRAMDisk` / `TrustCache` / `GpuAddon`，窗口 6144 MiB；`check-adt.py --kernel … --ramdisk …` 重放 used 157.0 MiB（记录 `22ac63c`）。
+- **2026-12-31** 10:07–10:23 **第 2 轮刷写**（逐条确认：flash rawdump 10:08:57 → set-active b 10:09:30 → reboot 10:10:44）。**内核启动 3** 停在固件 DXE 调度
+  `DALTLMM.efi` 之后（菜单之前），10:15:43 回 fastboot；同一份固件其它 4 次都过了，判为偶发。再启动一次（确认）：**内核启动 4**（10:20:52）→
+  菜单 → 倒计时 → `NBOOT: hand-off to the kernel` → `Exiting boot services` → **内核的文字和恐慌屏**：`cpu_common.c:946 Assertion failed:
+  getCpuDatap()->cpu_signal == SIGPdisabled (0x8 == 0x80000000)`。10:23:20 回 fastboot（2 分 28 秒）。
+- **2026-12-31** 10:25–10:45 诊断：用 `nm -n` 的符号表对出 `processor_start_thread → processor_cpu_reinit → assert_ml_cpu_signal_is_enabled(false)`，
+  对照 xnu-12377.121.6 源码和补丁树：唯一会在核没收 IPI 时清 `SIGPdisabled` 的是 sheng 补丁的 `sheng_sigp_recover()`，别的核在新核
+  `cpu_machine_init` 之后的窗口里给它发 `SIGPast` 就会触发，随后新核自己走到 Apple 的 DEVELOPMENT 断言。加板级补丁
+  `zzzzz-m2468-sigp-recovered-assert.patch`（184 个补丁全部可打），证据 `docs/evidence/e5-kernel-boot4-2026-12-31.txt`，记录 `0d1d213`。
+  **下一步：内核档第 12 次执行 → 第 3 轮刷 `rawdump`。**
