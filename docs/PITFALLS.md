@@ -91,3 +91,9 @@ Flyme 的 /data 是 f2fs + 元数据加密（挂 dm-57），内核 5.15.119—�
 红线分区，不要用；ABL 的 fastboot 菜单本身能选 recovery mode）。离线拆包：ramdisk 是 `02 21 4c 18` 开头、后面直接跟「压缩块长度 + LZ4 块」
 （没有标准 legacy 格式的块大小字段），lz4 命令行不认，要用 python-lz4 的 `block.decompress(…, uncompressed_size=8 MiB)` 逐块解。 |
 本机 2026-12-31 15:40；`docs/evidence/e6-stage3-layout-2026-12-31.txt` |
+| 51 | **Flyme 官方完整包是 SignApk 签名的 A/B OTA zip（`MEIZU21NOTE_IMAGE.zip`，6.99 GB）：macOS 归档实用工具报「格式不正确」打不开，
+`tar -xvf`（bsdtar）能解。** 里面是 payload.bin（版本 2，36 个分区），要用 payload-dumper-go 之类提取；每个启动链镜像都是带 AVB 哈希脚注的
+整分区镜像（文件大小 = 分区大小）。boot 和 recovery 是**链式 vbmeta**分区：镜像脚注里的 vbmeta 用魅族自己的密钥签，顶层 vbmeta.img 只放
+公钥；hash descriptor 的布局是 image_size(8) + 算法(32) + 长度(16) + 保留(60) + 名字 + 盐 + 摘要，摘要 = sha256(盐 + 镜像前 image_size
+字节)。**原厂 recovery.img 同样 kernel_size = 0**：recovery 永远用当前槽 boot 里的内核。ramdisk 的 lz4 流是 `02 21 4c 18` 后直接跟
+「压缩长度 + LZ4 块」（和 TWRP 一样，见第 50 条）。 | 本机 2026-12-31 16:21；`docs/evidence/e7-flyme-package-2026-12-31.txt` |

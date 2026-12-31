@@ -146,5 +146,28 @@ DarwinBoot 自己的那一行 `DARWINBOOT: …` 在清屏前一闪而过，拍�
 - 不要 `fastboot flash` 下列任何名字：`boot_a`、`vendor_boot`、`dtbo`、`init_boot`、`super`、`metadata`、`userdata`、
   `modem*`、`xbl*`、`abl`、`tz`、`persist`、`fsc`、`fsg`、`modemst*`、`misc`、`recovery*`。
 - 不要用 `fastboot boot`：本机 E3 实测返回 `unknown command`，不用再试。
+- 例外（路线 A，机主 2026-12-31 选定的方向；执行时每一条单独一轮确认）：`boot_b`（本来就在白名单）临时放原厂 boot.img，`recovery_b` 放 TWRP
+  （原厂 recovery.img 留着刷回）。`recovery_a` 和上面其余分区仍然不许动。
 - 不要在 ESP（rawdump）里放 `dtb` 文件。
 - 不要把带种子/序列号的镜像或 `getvar` 原始输出发给别人或提交到仓库。
+
+## 6. 阶段 3 路线 A：在槽 b 起 TWRP（待执行；每条写命令单独一轮确认）
+
+目的：拿到 root，把六个 LUN 的 GPT 原样读出来备份到 Mac（只读），再离线出拆分方案给机主看。镜像都不入库，放 `~/Projects/m2468/` 下：
+- 原厂 `boot.img`：`flyme-pkg/MEIZU21NOTE_IMAGE/images/`，100,663,296 字节 = boot 分区 96 MiB，sha256 `c3dcdbb2…`（`docs/evidence/e7-flyme-package-2026-12-31.txt`）
+- TWRP `twrp_Meizu21Note.img`：104,857,600 字节 = recovery 分区 100 MiB，sha256 `478fb108…`
+- 原厂 `recovery.img`（同目录，104,857,600 字节，sha256 `ea6bba56…`）：之后把 `recovery_b` 刷回原样用
+
+| 步骤 | 命令 | 写什么 | 能坏什么 |
+|---|---|---|---|
+| 进 fastboot | `adb reboot bootloader`（或关机后音量下 + 电源） | 不写 | — |
+| 预检 | `fastboot getvar unlocked` / `current-slot` / `partition-size:boot_b` / `partition-size:recovery_b` | 不写 | — |
+| 1 | `fastboot flash boot_b boot.img` | boot_b 整个分区（96 MiB）：本移植的 UEFI 换成原厂内核 | 槽 a 不受影响；UEFI 可随时从 CI / 本地构建刷回 |
+| 2 | `fastboot flash recovery_b twrp_Meizu21Note.img` | recovery_b 整个分区（100 MiB）：TWRP | recovery_a 不动；原厂 recovery.img 在手 |
+| 3 | `fastboot --set-active=b` | 槽位标记（ABL 的元数据） | 槽 a 的内容不变，随时 `--set-active=a` 回去 |
+| 4 | ABL fastboot 菜单选 Recovery mode（音量键选、电源键确认；不写 misc） | 不写 | 起不来就长按电源回 fastboot |
+| 5 | TWRP 里经 root adb：`python3 scripts/gpt-dump.py --main sda --out out/gpt-dump` | 不写（只读 dd） | — |
+| 回 Flyme | `fastboot --set-active=a` → `fastboot reboot` | 槽位标记 | — |
+
+第 4 步的菜单本机还没看过：如果 ABL 的 fastboot 界面没有菜单，停下告诉机主，由机主决定（例如让引导程序自己写 misc 的 `fastboot reboot recovery`，
+或者先正常启动槽 b 的 Flyme 再 `adb reboot recovery`），不要自己试别的命令。

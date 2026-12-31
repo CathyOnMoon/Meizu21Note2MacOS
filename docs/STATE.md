@@ -15,6 +15,9 @@
 **本地编译已跑通**（Xcode 27.3 + brew llvm/lld 23.1.8；首轮内核 + 预链接约 2 分钟，之后内核 + 载荷 69 秒；产物按核对 CI 的同一套步骤验过：
 内核参数、Data 种子（`8584cd3a…`）逐字节相同，`check-adt.py` 通过，符号名与 CI 只差 `_OUTLINED_FUNCTION_N` 的编号，体积差 48 KiB 来自
 Xcode 27.3 对 26.6）。以后的内核改动先本地出镜像，CI 留作对照。
+**Flyme 官方完整包已拆开**（2026-12-31 16:21；12.7.0.0A，与机上是同一版本；`docs/evidence/e7-flyme-package-2026-12-31.txt`）：
+原厂 boot.img（96 MiB）、recovery.img（100 MiB）等 7 个启动链镜像提取并逐个核对。槽 b 起 TWRP 所需的两样东西——原厂 boot.img 和
+TWRP 镜像——都在手里，下一步逐条确认上手机。
 
 仓库：<https://github.com/CathyOnMoon/Meizu21Note2MacOS>（本仓库，topic `unixnu`）、
 <https://github.com/CathyOnMoon/uefi-m2468>（固件，`UniXNU/uefi-sheng` 的 fork，默认分支 `m2468`）。
@@ -68,6 +71,13 @@ Xcode 27.3 对 26.6）。以后的内核改动先本地出镜像，CI 留作对�
 | 回槽 a | ✅ 五次（第 2、3、4 轮后机主选择先留在槽 b） | 每次都 `--set-active=a` + `reboot`，经机主确认；四次 Flyme 都正常启动（adb `sys.boot_completed=1`、槽 `_a`；第四次 09:16 重启，约 4 分半后 adb 回来，比前几次慢——切槽后的第一次开机）。第 3、4 轮后手机停在 fastboot / 槽 b 等下一轮；第五次 15:33（第 5 轮后，为了用 adb 做阶段 3 的只读采集），26 秒开机完成 |
 | **阶段 3 可行性采集（只读）** | ✅ 2026-12-31 15:34–15:50 | Flyme 下 adb 读 by-name 链接：6 个 LUN 各一张 GPT，`userdata` 是 LUN0 最后一项，启动链全在 LUN1/2/4；/data = f2fs + 元数据加密，内核 5.15.119（没有 f2fs 在线缩小）；TWRP 镜像离线拆包：m2468 专用、带 sgdisk、adb 即 root、不含内核。`docs/evidence/e6-stage3-layout-2026-12-31.txt` |
 | **根卷镜像（阶段 3）** | ✅ 本地构建 2026-12-31 15:48–15:59 | `unixnu build userdata`（IPSW 三个组件经 Apple CDN 下载约 13.3 GB，25 MB/s；`.dmg.aea` 用 `ipsw fw aea --key` + 系统 `/usr/bin/aea` 解密；`hdiutil` 只读挂载后逐字节拷贝）：`UniXNU/out/m2468/…/userdata/userdata-root.img` 17,466,130,432 字节（16.27 GiB），sha256 `221d18c7…`；窗口 OS 14,493,417,472 字节 @1 MiB、SystemOS 2,917,138,432 字节 @0x35ff00000、App 54,525,952 字节 @0x40dd00000；`userdata-root.json` 记录各窗口哈希。还没刷，分区还不存在；几何用的是临时值（64 GiB / 4096 字节块） |
+| **Flyme 官方完整包拆解（阶段 3 准备）** | ✅ 2026-12-31 16:00–16:21 | 机主下载的 `MEIZU21NOTE_IMAGE.zip`（6.99 GB，SignApk 签名的 A/B OTA 包，
+与机上是同一版本 12.7.0.0A / 1764665171）；系统归档实用工具打不开，`tar -xvf` 解到 `~/Projects/m2468/flyme-pkg/`；payload.bin 哈希核对通过，
+payload-dumper-go 2.1.0 提取 7 个启动链镜像：boot.img = boot 分区大小（96 MiB，v4，内核 5.15.119 与机上运行的完全一致，无 ramdisk）、
+recovery.img = recovery 分区大小（100 MiB，**原厂 recovery 同样不含内核**）、init_boot / vendor_boot / dtbo / vbmeta / vbmeta_system；
+每个镜像的 AVB 哈希脚注都自己验过。boot 和 recovery 是链式 vbmeta 分区：原厂 boot.img 放到 boot_b 校验照常通过，TWRP 的 vbmeta 没签名、
+校验会报错，但解锁的引导程序照常启动（前五轮刷进 boot_b 的 UEFI 也是这样）。镜像不入仓库 |
+
 
 ## 真机实测的 ABL 行为（21 Note，本机）
 
@@ -136,7 +146,7 @@ Xcode 27.3 对 26.6）。以后的内核改动先本地出镜像，CI 留作对�
 
 | 步骤 | 谁做 | 内容 |
 |---|---|---|
-| 阶段 3：拿到 root 读 GPT | 你 + 代理 | 你下载 Flyme 官方完整包放桌面 → 我提取原厂 boot.img → 逐条确认：`boot_b` 临时放原厂 boot.img、`recovery_b` 放 TWRP、槽 b 进 recovery → root adb 读六张 GPT（两份头）备份到 Mac、`blockdev --getss`、LBA 顺序 |
+| 阶段 3：拿到 root 读 GPT | 你 + 代理 | 原厂 boot.img 已从机主下载的 Flyme 完整包提取核对（`e7`，`FLASHING.md` 第 6 节）→ 逐条确认：`boot_b` 临时放原厂 boot.img、`recovery_b` 放 TWRP、槽 b 进 recovery → root adb 读六张 GPT（两份头）备份到 Mac、`blockdev --getss`、LBA 顺序 |
 | 阶段 3：不动手机先做的 | 代理 | ✅ GPT 拆分工具（`scripts/gpt-dump.py` / `gpt-split.py` / `gpt-write.sh`，合成盘测试通过，`69926d3`）；✅ 根卷镜像（`userdata-root.img` 17,466,130,432 字节 = 16.27 GiB，见「已完成」）；⏳ 内核侧：ShengUfs 组件（含分区名 `userdata` → `unixnu` 的改动）、`VerifiedRoot` / root policies、`CONFIG_XNU_SOURCE_STORAGE`、`XNU_OWNER_BOOT_MANIFEST`、`XNU_OWNER_DATA_MOUNT`、`XNU_NATIVE_RAM_BLOCK` 等选项、内核参数 `native-source-storage=1 native-ufs-root=1`
 | 阶段 3：内核侧 + 根卷镜像 | 代理 | 作为一个单元：ShengUfs 与 source storage、root policies、boot manifest、RamBlock、数据卷挂载（`UniXNU-sheng` 的 defconfig 选项），本地编译；根卷镜像（OS 11.4 GB + SystemOS 2.3 GB 下载，`build-userdata-root-image.py`）。之后每次 GPT / userdata 写入单独一轮确认并写明变砖风险 |
 | 内核小改（可选） | 代理 | 让「找不到根卷」也自动回 fastboot：在 `IOSetRecoveryBoot` 的 MEDIA_MISSING 路径里接 `autoreset`（本地编译 1–2 分钟）；与第一份存储构建一起决定 |
@@ -236,4 +246,8 @@ Xcode 27.3 对 26.6）。以后的内核改动先本地出镜像，CI 留作对�
   15:48–15:59 本地构建根卷镜像：OS / SystemOS / App 三个 `.dmg.aea` 组件下载 13.3 GB（Apple CDN 直连 25 MB/s），解密、挂载、拷贝成
   `userdata-root.img`（16.27 GiB）。`ipsw` 工具 brew 装不上（CLT 检查），改从 GitHub release 直接取二进制放 `~/Projects/m2468/tools/ipsw/`。
   GPT 拆分工具写好并用合成盘测过（`69926d3`）。
-  **下一步：等机主的 Flyme 完整包 → 槽 b 起 TWRP 读 GPT；内核侧。**
+  16:00–16:21 机主下载的 Flyme 官方完整包（`MEIZU21NOTE_IMAGE.zip`，6.99 GB，与机上同为 12.7.0.0A / 1764665171）：归档实用工具打不开
+  （SignApk 签名的 OTA 包），`tar -xvf` 解开；payload.bin 哈希核对通过；payload-dumper-go 2.1.0 提取 7 个启动链镜像并逐个核对：
+  boot.img = boot 分区大小（96 MiB），内核 5.15.119 与机上运行的完全一致；原厂 recovery.img 同样不含内核（recovery 用当前槽 boot 的内核，
+  坐实「槽 b 先放回原厂 boot.img」）；每个镜像的 AVB 哈希脚注自己验过。证据 `docs/evidence/e7-flyme-package-2026-12-31.txt`。
+  **下一步：逐条确认上手机——boot_b ← 原厂 boot.img、recovery_b ← TWRP、槽 b 进 recovery 读 GPT；内核侧。**

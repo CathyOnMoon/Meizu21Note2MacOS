@@ -31,6 +31,11 @@ Flyme 数据靠备份恢复；**明确接受改 GPT 的变砖风险**。没选�
   - TWRP（ROM乐园包，机主下载）离线拆包：m2468 专用（2025-08-10 构建）、带 sgdisk / busybox、adb 直接 root，fstab 记录了本机的加密方案；
     但 recovery 镜像**不含内核**，要用当前槽 `boot` 分区里的内核——在槽 b（`boot_b` 是本移植的 UEFI）跑不起来。不碰槽 a 的做法：
     `boot_b` 临时放回 Flyme 原厂 boot.img、TWRP 刷进 `recovery_b`、在槽 b 进 recovery；两样原厂镜像都要从 **Flyme 官方完整包**提取。
+  - Flyme 官方完整包已拆开（16:21；`docs/evidence/e7-flyme-package-2026-12-31.txt`）：与机上是同一版本；原厂 boot.img（96 MiB）、
+    recovery.img（100 MiB）等 7 个启动链镜像提取并核对，**原厂 recovery 同样不含内核**，上面的做法成立。boot / recovery 是链式 vbmeta
+    分区：原厂 boot.img 放到 boot_b 校验照常通过；TWRP 的 vbmeta 没签名，校验会报错，但解锁的引导程序照常启动（前五轮刷进 boot_b 的
+    UEFI 也是这样启动的）。这个包同时是 fastboot 还在时的恢复来源：boot / recovery / init_boot / vendor_boot / dtbo / vbmeta 和整套
+    固件分区都能从里面逐个刷回。
   - UniXNU 的 UFS 驱动写死在 LUN0 找名为 `userdata` 的分区：新分区要配一个板级补丁改名字。
   - 机主 2026-12-31：9008 工程线和 21 Note 专用包都没有，决定暂不准备（只是救砖用）；改 GPT 那一轮再提醒一次。
 - 还没核实的：ABL fastboot 能否刷写新分区名（改表后用 `getvar partition-size:<新名>` 试，不行就从 TWRP 用 dd 写根卷）；

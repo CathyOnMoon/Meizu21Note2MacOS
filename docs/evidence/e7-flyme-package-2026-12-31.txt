@@ -1,0 +1,79 @@
+E7 Flyme full package unpacked on the Mac - Meizu 21 Note (m2468), 2026-12-31 15:59-16:21 (route A preparation)
+Nothing in this record touches the phone: the phone stays on Flyme, slot a. The owner downloaded the official Flyme
+full package; macOS Archive Utility refused to open it ("format not correct"), so it was unpacked on the command line
+and the stock boot-chain images were extracted and checked. None of the images or the package are in the repository;
+they stay on the owner's machine (~/Projects/m2468/flyme-pkg/, outside git).
+
+1. Package
+   ~/Downloads/MEIZU21NOTE_IMAGE.zip   6,988,010,987 bytes   A/B OTA zip, SignApk signed (META-INF with certificate)
+   bsdtar (tar -xvf) opens it; Archive Utility does not.
+   META-INF/build.prop: Flyme 12.7.0.0A, ro.build.version.incremental 1764665171, Android 16 - the build the phone
+   runs (same Flyme version and incremental read over adb on 2026-12-31 15:34).
+   metadata: ota-type AB, post-build meizu/Meizu_21Note_CN/Meizu21Note:16/BQ2A.251016.001-BP2A.250605.031.A3/
+   1764665171:user/release-keys
+   payload.bin 6,987,998,973 bytes, sha256 = FILE_HASH in the zip (OK).
+   Payload version 2, 36 partitions: boot (101 MB), dtbo (13 MB), init_boot (8.4 MB), odm, product (1.6 GB),
+   recovery (105 MB), system (4.8 GB), system_dlkm, system_ext (714 MB), vbmeta (12 kB), vbmeta_system (4.1 kB),
+   vendor (1.4 GB), vendor_boot (101 MB), vendor_dlkm (30 MB) and the firmware set uefi, imagefv, aop, devcfg,
+   xbl_ramdump, dsp, shrm, aop_config, xbl, cpucp, uefisecapp, tz, hyp, bluetooth, qupfw, xbl_config, logo, abl,
+   featenabler, keymaster, erf, modem (276 MB). Only the seven boot-chain images below were extracted; the firmware
+   set was not.
+
+2. Tooling
+   payload-dumper-go 2.1.0, darwin arm64 tarball from the project's GitHub release, sha256
+   7f78ac6fe7f449c309ac82d85fa2303bb045fa729e0e975e3257c2ce4044715b = the release's checksum file (kept next to it as
+   pdg.sha256), in ~/Projects/m2468/tools/payload-dumper-go/ (binary sha256 c00f6eae...511ca). By default it checks
+   every extracted partition against the sha256 in the payload manifest:
+     payload-dumper-go -p boot,dtbo,init_boot,recovery,vbmeta,vbmeta_system,vendor_boot -o images payload.bin
+   Header, AVB and lz4 checks: Python (struct, hashlib, python-lz4 in the UniXNU venv).
+
+3. Images (whole-partition images: every one carries an AVB hash footer, so the file size is the partition size)
+   image           bytes          sha256
+   boot.img        100,663,296    c3dcdbb2ea3b88613f432718a2e74b5cee6f9f183afcfa69ea596960df326185   (96 MiB = boot)
+   recovery.img    104,857,600    ea6bba5684a03e9166665afedf80b7ea74a9dcb953f0314403fae1c0a34c9669   (100 MiB = recovery)
+   init_boot.img     8,388,608    a9aa3ab733bf607da68194aef481c7001492e589687e80071b165ab5dc7ae89d   (8 MiB)
+   vendor_boot.img 100,663,296    e678f1342180760e88b645ecc87bfba1f4661f64600ab4ce24e16a70ea77bd54   (96 MiB)
+   dtbo.img         12,582,912    a7536956fa92720c69bc54b0f2dc525fd5d4a0e3ed664df0c59e13854b95d8ba   (12 MiB)
+   vbmeta.img          12,288    4d83db4d67730a69cbd4a7067bbf863f9f90b75d95df195cae53707057f1bd65
+   vbmeta_system.img    4,096    (SHA256SUMS next to the images)
+
+   boot.img       Android boot image v4 (header 1584 bytes, signature_size 0), kernel 46,885,376 bytes, ramdisk 0.
+                  Kernel: raw arm64 Image ("MZ" at 0, "ARMd" at 56, image_size 47,579,136, flags 0xa), uncompressed;
+                  "Linux version 5.15.119-android13-8-g6ff5097ee32a-ab1764665171" - the kernel Flyme is running.
+                  os_version field 0x1a00017a, cmdline empty. AVB footer: original 46,891,008 + vbmeta 2496 bytes,
+                  SHA256_RSA4096, rollback index 1696118400; its hash descriptor "boot" over 46,891,008 bytes
+                  matches sha256(salt + image) (checked).
+   recovery.img   Android boot image v4, kernel 0, ramdisk 17,554,219 bytes (lz4 legacy stream: 02 21 4c 18, then
+                  blocks of "uint32 compressed size + LZ4 block", 8 MiB uncompressed each; first cpio entries acct,
+                  apex, bin, bugreports, config, d...). So the stock recovery is kernel-less too: recovery mode
+                  always runs the kernel from the active slot's boot partition (same as the TWRP image, E6).
+                  AVB footer: original 17,559,552 + vbmeta 2304 bytes, SHA256_RSA4096, rollback index 1; hash
+                  descriptor "recovery" matches (checked).
+   init_boot.img  v4, kernel 0, ramdisk 2,035,161 bytes. AVB footer vbmeta 832 bytes, unsigned (hash only);
+                  matches (checked).
+   vendor_boot.img  VNDRBOOT v4, vendor ramdisk 11,227,136 bytes. AVB footer vbmeta 640 bytes, unsigned; matches.
+   dtbo.img       dtbo magic d7b7ab1e, 1,964,830 bytes of table. AVB footer vbmeta 640 bytes, unsigned; matches.
+   vbmeta.img     AVB0, SHA256_RSA4096, rollback 0, flags 0 (verification enforced; an unlocked bootloader only
+                  warns). Descriptors: chain "boot" (rollback index location 3, RSA-4096 public key 1032 bytes),
+                  chain "recovery" (location 1), chain "vbmeta_system" (location 2); hash descriptors dtbo,
+                  init_boot, vendor_boot; hashtree descriptors odm, system_dlkm, vendor, vendor_dlkm; property
+                  descriptors with the build fingerprints (com.android.build.*.fingerprint = the build above).
+   vbmeta_system.img  AVB0, SHA256_RSA2048, rollback index 1790812800.
+
+4. What this means for route A
+   - boot and recovery are chained-vbmeta partitions: each image's footer vbmeta is signed with Meizu's per-partition
+     key and the top-level vbmeta.img only holds the public keys. The stock boot.img on boot_b therefore verifies
+     exactly as it does on boot_a.
+   - The TWRP image's footer (E6) is an unsigned vbmeta (algorithm 0, 832 bytes at 49,958,912): the recovery chain
+     check will fail on it. That is an AVB error the unlocked bootloader tolerates - the UEFI image this project
+     flashed to boot_b in rounds 1-5 had no valid chained signature either and booted every time.
+   - The package doubles as a restore source for as long as fastboot answers: boot, recovery, init_boot,
+     vendor_boot, dtbo, vbmeta_system and the whole firmware set can be flashed back partition by partition from
+     it (stock recovery.img = what recovery_b gets back afterwards).
+   - Sizes fit: boot.img = boot partition (96 MiB), TWRP image = recovery partition (100 MiB), both confirmed
+     against fastboot getvar partition-size before each write.
+
+5. Next steps (each device write its own confirmation round, see docs/STATE.md)
+   boot_b <- stock boot.img (replaces this port's UEFI there, re-flashable) -> recovery_b <- TWRP image (stock
+   recovery.img kept for the restore) -> --set-active=b -> ABL fastboot menu "Recovery mode" (no write to misc) ->
+   root adb -> scripts/gpt-dump.py -> offline plan -> owner confirms -> GPT write from TWRP.
