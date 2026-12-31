@@ -2,15 +2,19 @@
 
 > 每次构建、每次真机启动后更新本页。状态只升到证据支持的那一级（`AGENTS.md` 规则 5）。
 
-**当前：阶段 2 三轮刷写、五次内核启动已做（2026-12-31 08:52–11:49）。第 1 轮后加载器以 `Bad Buffer Size` 拒绝（`board.toml` 漏了
+**当前：阶段 2 五轮刷写、七次内核启动已做（2026-12-31 08:52–14:57）。第 1 轮后加载器以 `Bad Buffer Size` 拒绝（`board.toml` 漏了
 `packed_data_ramdisk = true`，已修）；第 2 轮后内核跑起来，停在次核上线的 DEVELOPMENT 断言（sheng 的 `sheng_sigp_recover` 与 Apple 的
 `SIGPdisabled` 断言之间的竞态；板级补丁 `zzzzz-m2468-sigp-recovered-assert.patch`，链上第 184 个）；第 3 轮（11:42，内核启动 5，CI run
-52892694158）**内核越过断言、起 IOKit、画出 macOS 开机画面（白苹果 + 进度条），进度条停在约 1/3 等根设备**——这份构建没有 Data 种子的
-消费者（RamBlock / 数据卷挂载），属预期。下一步：阶段 3 存储（把 Data 种子接成根卷）+ 内核参数加 `-v`，重编后第 4 轮刷 `rawdump`。**
-第 4 轮（13:54，内核启动 6，带 `-v`）和第 3 轮一样停在进度条等根设备，**没有文字**——`-v` 对这个内核无效（XNU 不解析它，UniXNU 的开关是 `vc-text=1`）；我起初根据一张只拍了上半屏的照片误判为「内核没跑起来」，机主描述整屏（有进度条和三个标记）后已更正。下一步：`vc-text=1` 重编（第 15 次执行）→ 先 `--set-active=b` 复位 retry-count（剩 2）→ 第 5 轮。**
+52892694158）**内核越过断言、起 IOKit、画出 macOS 开机画面（白苹果 + 进度条），进度条停在约 1/3 等根设备**；第 4 轮（13:54，启动 6，带
+`-v`）一样，`-v` 对本内核无效；第 5 轮（14:51，内核启动 7，CI run 52913845021，`vc-text=1`）**内核文字上屏：启动过程全部正常，最后一行
+内核日志是 `Waiting on <dict … IOMedia … UUID 84581E99-85BE-4957-AC53-2947E887B3E4>`——内核在等 macOS 系统卷（`IOFindBSDRoot`）；60 秒超时后
+走进 Recovery 的路径、停在 NVRAM 那一步不动（macOS arm64 内核里没有 `Still waiting for root device`，也不会 autoreset，要手动回 fastboot）。**
+卡点就是阶段 3 存储：路线 A（从 userdata 划分区，`RISK.md` 第 1 条），先做可行性研究，每次写 GPT/userdata 单独确认。
 **引导程序已由机主解锁**（2026-12-30，第三方途径），每次写之前都复核 `fastboot getvar unlocked` = `yes`。Flyme 在槽 a。
-第 4 轮后手机仍在 fastboot / 槽 b（retry-count 2）。仓库 secret `UNIXNU_UNIQUE_CHIP_ID` 已设（本机 chipid 的 SHA-256 前 8 位，数值不在任何文件里）。
-本地编译环境正在搭（brew 工具、rust、源码、Data 种子缓存都已就位，缺 Xcode 27.3）；刷进手机的镜像目前只来自 CI。
+第 5 轮后手机仍在 fastboot / 槽 b（retry-count 6）。仓库 secret `UNIXNU_UNIQUE_CHIP_ID` 已设（本机 chipid 的 SHA-256 前 8 位，数值不在任何文件里）。
+**本地编译已跑通**（Xcode 27.3 + brew llvm/lld 23.1.8；首轮内核 + 预链接约 2 分钟，之后内核 + 载荷 69 秒；产物按核对 CI 的同一套步骤验过：
+内核参数、Data 种子（`8584cd3a…`）逐字节相同，`check-adt.py` 通过，符号名与 CI 只差 `_OUTLINED_FUNCTION_N` 的编号，体积差 48 KiB 来自
+Xcode 27.3 对 26.6）。以后的内核改动先本地出镜像，CI 留作对照。
 
 仓库：<https://github.com/CathyOnMoon/Meizu21Note2MacOS>（本仓库，topic `unixnu`）、
 <https://github.com/CathyOnMoon/uefi-m2468>（固件，`UniXNU/uefi-sheng` 的 fork，默认分支 `m2468`）。
@@ -50,7 +54,7 @@
 | **E4 启动 1** | ✅ 到 DXE 核心 | 固件被 ABL 启动、屏幕出调试文字；崩在 `PmicDxeLa`；`docs/evidence/e4-boot1-…` |
 | **E4 启动 2** | ✅ 驱动启动顺序表跑完 | 无异常跑完 83 项；停在调试探针的外部中止；`docs/evidence/e4-boot2-…` |
 | **E4 启动 3** | ✅ **UniXNU 菜单显示** | 全部驱动、BDS、GOP 控制台、UniXNU 应用都跑通；`docs/evidence/e4-boot3-2026-12-30.txt` + 4 张裁剪照片；固件领域 **device-verified** |
-| **内核档 CI** | ✅ 第 14 次执行通过 | [run 52899831032](https://github.com/CathyOnMoon/Meizu21Note2MacOS/actions/runs/52899831032)（13 分 39 秒，images 11 分 20 秒；revision `158a2bb`）；第 13 次 [run 52892694158](https://github.com/CathyOnMoon/Meizu21Note2MacOS/actions/runs/52892694158)（13 分 12 秒，其中 images 步骤 10 分 42 秒；revision `b8120dd`，含板级补丁 184）；第 12 次派发（52890486577）排队 15 分钟被 GitHub 放弃、0 步执行，由轮询脚本重新派发；第 11 次 [run 52879445619](https://github.com/CathyOnMoon/Meizu21Note2MacOS/actions/runs/52879445619) 是第 2 轮上机的镜像；第 10 次 [run 52801980351](https://github.com/CathyOnMoon/Meizu21Note2MacOS/actions/runs/52801980351) 是第 1 轮的；前 9 次各停在哪、怎么修的见「未验证」第 5 条的表 |
+| **内核档 CI** | ✅ 第 15 次执行通过 | [run 52913845021](https://github.com/CathyOnMoon/Meizu21Note2MacOS/actions/runs/52913845021)（15 分 0 秒；revision `bf47988`，`vc-text=1`）；第 14 次 [run 52899831032](https://github.com/CathyOnMoon/Meizu21Note2MacOS/actions/runs/52899831032)（13 分 39 秒，images 11 分 20 秒；revision `158a2bb`）；第 13 次 [run 52892694158](https://github.com/CathyOnMoon/Meizu21Note2MacOS/actions/runs/52892694158)（13 分 12 秒，其中 images 步骤 10 分 42 秒；revision `b8120dd`，含板级补丁 184）；第 12 次派发（52890486577）排队 15 分钟被 GitHub 放弃、0 步执行，由轮询脚本重新派发；第 11 次 [run 52879445619](https://github.com/CathyOnMoon/Meizu21Note2MacOS/actions/runs/52879445619) 是第 2 轮上机的镜像；第 10 次 [run 52801980351](https://github.com/CathyOnMoon/Meizu21Note2MacOS/actions/runs/52801980351) 是第 1 轮的；前 9 次各停在哪、怎么修的见「未验证」第 5 条的表 |
 | **阶段 2 镜像（第 2 轮用）** | `esp.img` 268,435,456 字节（= `rawdump` 的 256 MiB），run 52879445619 | sha256 `291d63f8…`；`boot.img` 1,232,896 字节 sha256 `88a8e584…`（108 个模块，与启动 3 的镜像同一份清单，`scripts/check-images.py` 通过；不刷）；`kernel.macho` 142,721,024 字节 sha256 `501f9962…`。与第 1 轮上机的 run 52801980351（`esp.img` `9415073e…`）唯一的预期差别是卷内设备树：`/chosen/memory-map` 由 `RAMDisk` 变成 `PackedRAMDisk`；Data 种子走缓存，逐字节相同（`8584cd3a…`）。载荷卷内容用 mtools 核对：`EFI/UniXNU/unixnu.toml`（条目「macOS 27.3 (Meizu 21 Note)」，倒计时 5 秒）+ `Payloads/kernel.macho`（打完入口探针、重新封印后 sha256 `59b0a055…`）、`kernel.macho.adt`、`kernel.macho.trustcache`、`kernel.macho.gpuaddon`、`scratch-data.img`。本地副本 `~/Projects/m2468/images/kernel-run-52801980351/`（含首次安装的 Data 种子） |
 | **阶段 2 刷写（第 1 轮）** | ✅ 2026-12-31 08:52 | 只写 `rawdump`（`esp.img` 268,435,456 字节 = 分区 256 MiB，Sending 6.194 s / Writing 0.173 s OKAY），`boot_b` 没动；逐条确认：flash → `--set-active=b` → reboot；两次启动测试都在 3 分钟左右由机主结束回 fastboot；09:16 `--set-active=a` + reboot |
 | **内核启动 1 / 2** | ✅ **UEFI 读到 `rawdump`、菜单列出内核条目** | 启动 1（08:53:30，机主口述）、启动 2（09:01:18，33 秒录像逐帧）：菜单 `config: \EFI\UniXNU\unixnu.toml`，条目「macOS 27.3 (Meizu 21 Note) xnu」，倒计时 5 秒自动进入，日志显示内核文件打开、读取全部 Success，然后菜单重绘停在 `'…' returned: Bad Buffer Size`（倒计时停止，不循环）。没有阶段色条：内核没跑。`docs/evidence/e5-kernel-boot1-2026-12-31.txt` + 2 张裁剪帧 |
@@ -58,7 +62,10 @@
 | **阶段 2 镜像（第 3 轮用）** | `esp.img` 268,435,456 字节（= `rawdump` 的 256 MiB），run 52892694158 | sha256 `a8482402…`；`kernel.macho` 142,721,024 字节 sha256 `3418c9bf…`（卷内副本 `4639256f…` = 封印记录）；`boot.img` 1,232,896 字节 sha256 `8f8f98c5…`（108 个模块，与启动 3 的镜像同一份清单；不刷）。与第 2 轮镜像唯一的源码差别是板级补丁 184：`nm` 里 `_sheng_sigp_recovered_mask` 在 `0xfffffff00c93ca08`，`_assert_ml_cpu_signal_is_enabled` 由 `0xbcaecb0` 移到 `0xbcaecec`，文件大小不变。设备树（`PackedRAMDisk` / `TrustCache` / `GpuAddon`，窗口 6144 MiB）、Data 种子（`8584cd3a…`）、内核参数都与第 2 轮相同；`check-adt.py` 重放 157.0 MiB。本地副本 `~/Projects/m2468/images/kernel-run-52892694158/` |
 | **阶段 2 刷写（第 3 轮）+ 内核启动 5**（11:41–11:49） | ✅ **内核画出 macOS 开机画面，停在约 1/3 等根设备** | 逐条确认：`fastboot flash rawdump esp.img`（Sending 6.054 s / Writing 0.165 s OKAY）→ `fastboot reboot`（槽 b 已是当前槽，不需要 `--set-active`）。启动 5：菜单 → 倒计时 → 加载器交接文字（`kernel va 0xFFFFFFF007004000 pa 0x8C1004000`、`entry pa 0x8C5CBB490`、`args pa 0x8C9820000`、窗口 `0x180000000`）→ 黑底白苹果 + 进度条，停在约 1/3，没有文字、没有 panic、没有 autoreset。板级补丁生效：`cpu_common.c:946` 的断言没再出现。机主长按电源关机、音量下 + 电源回 fastboot（11:49:26；槽 b retry-count 5 → 4，槽 a 不变）。`docs/evidence/e5-kernel-boot5-2026-12-31.txt` |
 | **阶段 2 刷写（第 4 轮）+ 内核启动 6**（13:53–13:59） | ✅ 与启动 5 相同（进度条等根设备），无文字 | 逐条确认：`fastboot flash rawdump esp.img`（Sending 6.05 s / Writing 0.16 s OKAY）→ `fastboot reboot`（13:54:32）。机主确认：下方有进度条、右下角有三个标记方块（和启动 5 一样），只是**没有文字**；照片只拍了上半屏（加载器交接文字还在）。`-v` 对本内核无效（XNU 不解析；真正的开关是 UniXNU macOS 配置补丁的 `vc-text=1`）。中途手机重启过一次，机主 13:59:52 回 fastboot；槽 b retry-count 4 → 2。`docs/evidence/e5-kernel-boot6-2026-12-31.txt` |
-| 回槽 a | ✅ 四次（第 2、3、4 轮后机主选择先留在槽 b） | 每次都 `--set-active=a` + `reboot`，经机主确认；四次 Flyme 都正常启动（adb `sys.boot_completed=1`、槽 `_a`；第四次 09:16 重启，约 4 分半后 adb 回来，比前几次慢——切槽后的第一次开机）。第 3、4 轮后手机停在 fastboot / 槽 b，等下一轮 |
+| **阶段 2 镜像（第 5 轮用）** | `esp.img` 268,435,456 字节（= `rawdump` 的 256 MiB），run 52913845021 | sha256 `9ef3e730…`；卷内 `kernel.macho` 142,721,024 字节 sha256 `2e0f9fdf…`（封印记录；构件里的 `7255ae1a…` 是打入口探针、重新封印之前的副本）；`boot.img` 1,232,896 字节 sha256 `c1507ed8…`（不刷）。与第 4 轮镜像唯一的差别是内核参数 `-v` → `vc-text=1`；设备树、Data 种子（`8584cd3a…`）相同。本地副本 `~/Projects/m2468/images/kernel-run-52913845021/` |
+| **阶段 2 刷写（第 5 轮）+ 内核启动 7**（14:50–14:57） | ✅ **内核日志上屏：内核在等 macOS 系统卷** | 逐条确认：`fastboot --set-active=b`（14:50:06，槽 b retry-count 2 → 7）→ `fastboot flash rawdump esp.img`（Sending 6.05 s / Writing 0.16 s OKAY）→ `fastboot reboot`（14:51:12）。机主 14:55:28 拍了三张（下 / 中 / 上三段；照片转了 180°，原图转正后逐行转录）：策略加载、4 个信任缓存模块、AppleCredentialManager 启动、APFS 模块加载、`Apple System Policy (RSP)`，最后一行内核日志 `Waiting on <dict … IOMedia … UUID 84581E99-85BE-4957-AC53-2947E887B3E4>`，随后三行 nvram 事件（`boot-picker-bringup-reason`，18 字节 = `missing-boot-media`）和 `IONVRAMV3Handler.cpp:serializeVariables:633 - No nvram controller`，没有 panic。机主回 fastboot 14:57:24；槽 b retry-count 7 → 6。`docs/evidence/e5-kernel-boot7-2026-12-31.txt` |
+| **本地编译** | ✅ 2026-12-31 15:10 | Xcode 27.3（`DEVELOPER_DIR`，不用 sudo）+ venv 3.12 + rust + bison + brew llvm/lld 23.1.8（不放进 PATH：UniXNU 的 `util.tool()` 会到 `/opt/homebrew/opt/llvm/bin` 找，内核因此和 CI 一样用 Xcode 的 clang）。`unixnu build kernel payload`：增量 69 秒；`payload.img` sha256 `9e954d77…`（256 MiB），卷内内核 142,671,872 字节 sha256 `62458003…`（封印记录）；核对同 CI（见上） |
+| 回槽 a | ✅ 四次（第 2、3、4、5 轮后机主选择先留在槽 b） | 每次都 `--set-active=a` + `reboot`，经机主确认；四次 Flyme 都正常启动（adb `sys.boot_completed=1`、槽 `_a`；第四次 09:16 重启，约 4 分半后 adb 回来，比前几次慢——切槽后的第一次开机）。第 3、4、5 轮后手机停在 fastboot / 槽 b，等下一轮 |
 | 文档 | README / AGENTS / HARDWARE / PITFALLS / FLASHING / RISK / 本页 | — |
 
 ## 真机实测的 ABL 行为（21 Note，本机）
@@ -95,9 +102,12 @@
    已修；`check-adt.py` 现在重放加载器的 memory-map 与窗口规则，拿手机上跑的那份 `board.toml` 跑就报出这条原因。
    **第 2 轮（内核启动 4，10:20）已回答：DarwinBoot 把内核装进内存并跳转成功，内核跑到次核上线。** 停在 Apple 的 DEVELOPMENT 断言：新核的 `cpu_signal` 是 `SIGPast`(0x8) 且 `SIGPdisabled` 已被清——是设备补丁序列里 sheng 的 `sheng_sigp_recover()` 替它清的（别的核在新核 `cpu_machine_init` 之后那几条指令的窗口里给它发了 IPI）。功能上无害，但开发版内核会停。修法：板级补丁 `patches/xnu-12377/zzzzz-m2468-sigp-recovered-assert.patch`（恢复时记位，断言放行被恢复的核；`check-xnu-patches.py` 184 个全部可打）。
    **第 3 轮（内核启动 5，11:42）已回答：补丁生效，内核越过次核上线、起 IOKit、在加载器留下的帧缓冲上画出 macOS 开机画面（白苹果 + 进度条）；进度条停在约 1/3 不动——内核在等根设备，没有 panic、没有 autoreset。** 这份构建没有 Data 种子的消费者（组件表里没有 RamBlock，defconfig 没有 `CONFIG_XNU_NATIVE_RAM_BLOCK` / `CONFIG_XNU_OWNER_DATA_MOUNT`），加载器拷进窗口的 21 MiB 种子没人读。还没回答的：内核具体停在哪一行（没带 `-v`，非 panic 状态下屏幕不打字）、接上根卷后能走多远。固件和内核都没有温度管理，照旧 ≤ 3 分钟、人守着。
+   **第 5 轮（内核启动 7，14:51）已回答：`vc-text=1` 下内核文字上屏，内核停在 `IOFindBSDRoot`，等 UUID 为 `84581E99-85BE-4957-AC53-2947E887B3E4`
+   的 `IOMedia`（macOS 系统卷）；等不到时 60 秒后走 `IOSetRecoveryBoot`（macOS arm64 内核里 `Still waiting for root device` 被编译掉），
+   在 NVRAM 那一步停住，不 panic、不 autoreset。** 还没回答的：接上根卷后能走多远。
    另：内核启动 3 停在固件 DXE 调度 `DALTLMM.efi` 之后（菜单之前、读 `rawdump` 之前），同一份固件其它 5 次都过了——记为偶发；再出现就是确定性问题。
 
-   内核档 CI 的十四次执行（2026-12-30 22:34 – 12-31 12:28）。每次执行 10–25 分钟，另外还要排 runner（排到约 15 分钟会被放弃、重新派发）：
+   内核档 CI 的十五次执行（2026-12-30 22:34 – 12-31 14:26）。每次执行 10–25 分钟，另外还要排 runner（排到约 15 分钟会被放弃、重新派发）：
 
    | 执行 | run | 停在哪 | 处理 |
    |---|---|---|---|
@@ -115,6 +125,7 @@
 | 12 | 52890486577 | 排队 15 分钟被 GitHub 放弃（没有 macOS runner，0 步执行） | 轮询脚本自动重新派发 |
 | 13 | 52892694158 | ✅ **通过**（13 分 12 秒；设备仓库 `b8120dd`）：板级补丁 184 链入内核（`nm` 核对） | 第 3 轮刷 `rawdump` |
 | 14 | 52899831032 | ✅ **通过**（13 分 39 秒；设备仓库 `158a2bb`）：内核参数加 `-v`（事后证明对本内核无效）；产物下载因 GitHub 存储 TLS 超时拖了一小时 | 第 4 轮刷 `rawdump` |
+| 15 | 52913845021 | ✅ **通过**（15 分 0 秒；设备仓库 `bf47988`）：`-v` 换成 `vc-text=1`；产物经本机代理用 curl 断点续传下载 | 第 5 轮刷 `rawdump`；**内核日志上屏** |
 
    本机有三个几秒钟的预检，派发前先跑（CI 在 images 步骤前也会跑后两个）：`scripts/check-xnu-patches.py`（184 个补丁能否打上）、`scripts/check-board-hooks-link.py`（钩子归档是否零 import）、`scripts/check-adt.py`（载荷的设备树能否生成；`/chosen/memory-map` 是否写了 `PackedRAMDisk`、窗口大小是否合法；带 `--kernel`/`--ramdisk` 时按加载器算法重放 used 对窗口）。
 6. **触摸**：主线 Linux 移植里不通（硬件级）。macOS 下大概率靠按键 / USB。
@@ -124,9 +135,9 @@
 
 | 步骤 | 谁做 | 内容 |
 |---|---|---|
-| 阶段 3：Data 种子接成根卷 | 代理 | 读 UniXNU 的存储阶段文档和 sheng 的做法；`board.toml` 组件表加 `RamBlock`（及其内核归档 `component:RamBlock`、`build-virtio-mmio-bindings.py --component RamBlock`），defconfig 加 `CONFIG_XNU_NATIVE_RAM_BLOCK=y`、`CONFIG_XNU_OWNER_DATA_MOUNT=y`、`CONFIG_XNU_OWNER_DATA_VOLUME_UUID` = 这份种子的 `data_volume_uuid`；内核参数加 `-v`（非 panic 状态下屏幕才有字）。本机三个预检通过后编译（本地或 CI） |
-| 本地编译环境 | 你 + 代理 | 你装 **Xcode 27.3**（这台 Mac 是 macOS 27.3.1，26.6 不兼容）；之后代理 `xcode-select`、装 `ipsw`、首次本地编译，并与 CI 产物对比；一致之前刷机的镜像只来自 CI |
-| 内核档重编（第 15 次执行）+ 第 5 轮刷写 | 你 + 代理 | `-v` 换成 `vc-text=1`（内核控制台文字上屏）→ 本机三个预检 → CI → 核对。手机已在 fastboot / 槽 b（retry-count 2）→ 逐条确认：`fastboot --set-active=b`（复位 retry-count 到 7）→ `fastboot flash rawdump esp.img` → `reboot`。拍**整屏含右下角**（阶段标记：绿/蓝/品红）；≤ 3 分钟 |
+| 阶段 3：存储（路线 A）可行性研究，不动手机 | 代理 | 读 GPT 两份头并备份到 Mac；确定编辑工具与恢复路径；Flyme 运行时查 `fstab` / `/proc/mounts`（userdata 的 f2fs 与加密）、fastboot 对未知分区名的行为；取 21 Note 的 TWRP 并核对；问机主 9008 工程线与 21 Note 专用包 |
+| 阶段 3：内核侧 + 根卷镜像 | 代理 | 作为一个单元：ShengUfs 与 source storage、root policies、boot manifest、RamBlock、数据卷挂载（`UniXNU-sheng` 的 defconfig 选项），本地编译；根卷镜像（OS 11.4 GB + SystemOS 2.3 GB 下载，`build-userdata-root-image.py`）。之后每次 GPT / userdata 写入单独一轮确认并写明变砖风险 |
+| 内核小改（可选） | 代理 | 让「找不到根卷」也自动回 fastboot：在 `IOSetRecoveryBoot` 的 MEDIA_MISSING 路径里接 `autoreset`（本地编译 1–2 分钟）；与第一份存储构建一起决定 |
 | 回槽 a | 你 + 代理 | 想用 Flyme 时：逐条确认 `fastboot --set-active=a` → `fastboot reboot`（槽 b retry-count 归零固件也会自动回槽 a，不会变砖） |
 | 菜单按键输入 | 代理 | 根因是 SPMI：`ButtonsDxe` 依赖 `PmicDxeLa` 的两个协议，且经 SPMI 读 SDAM 按键。两条路：固件自己配置 SPMI arbiter，或加 USB 键盘路径 |
 
@@ -206,3 +217,12 @@
 - **2026-12-31** 12:14 推送 `158a2bb`（`-v`、存储调研、路线 A 记录）；第 14 次执行（run 52899831032）13 分 39 秒通过；产物下载因 Actions 存储 TLS 握手反复超时拖到 13:32，核对全部通过。
   **第 4 轮刷写**（逐条确认：flash rawdump 13:53:48 → reboot 13:54:32）→ **内核启动 6：和启动 5 一样停在进度条，没有文字**（我起初根据只拍了上半屏的照片误判为内核没跑起来，机主描述整屏后更正）。查源码：`-v` 不是 XNU 的参数（osfmk/bsd/iokit/pexpert 都不解析，DarwinBoot 永远报图形控制台），真正的开关是 macOS 配置补丁的 `vc-text=1`。中途重启过一次，13:59:52 回 fastboot，槽 b retry-count 4 → 2。证据 `docs/evidence/e5-kernel-boot6-2026-12-31.txt`。`RISK.md` 第 1 条改写：机主选路线 A（划 userdata），可行性调研：21 Note 有 TWRP、EDL 9008 救砖需工程线 + 专用包。
   **下一步：`vc-text=1` 重编 → `--set-active=b` → 第 5 轮。**
+- **2026-12-31** 14:10–14:26 第 15 次执行（run 52913845021，15 分 0 秒）通过：`-v` 换成 `vc-text=1`；产物改走本机代理、curl 断点续传下载（直连
+  GitHub 存储死路，见 `PITFALLS.md` 第 48 条）。**第 5 轮刷写**（逐条确认：`--set-active=b` 14:50:06 → flash rawdump 14:50:44 → reboot 14:51:12）→
+  **内核启动 7：内核日志上屏**。机主 14:55:28 拍下 / 中 / 上三段（照片转了 180°），原图转正后逐行转录：启动过程全部正常（策略、4 个信任缓存模块、
+  AppleCredentialManager、APFS 模块、`Apple System Policy (RSP)`），最后一行内核日志 `Waiting on <dict … IOMedia … UUID 84581E99-85BE-4957-AC53-2947E887B3E4>`
+  = `IOFindBSDRoot` 在等 macOS 系统卷；60 秒后 `IOSetRecoveryBoot` 写 `boot-picker-bringup-reason`（18 字节），停在 `No nvram controller`，
+  没有 panic、没有 autoreset（macOS arm64 内核里 `Still waiting for root device` 被编译掉）。机主 14:57:24 回 fastboot，槽 b retry-count 7 → 6。
+  证据 `docs/evidence/e5-kernel-boot7-2026-12-31.txt`。同日 14:35–15:10 本地编译跑通：Xcode 27.3；brew llvm/lld 直连 ghcr 只有 184 KiB/s，
+  改用清华 bottle 镜像 1 分半装完；`unixnu build kernel payload` 增量 69 秒，产物按 CI 同一套步骤核对通过。
+  **下一步：阶段 3 存储（路线 A）可行性研究。**

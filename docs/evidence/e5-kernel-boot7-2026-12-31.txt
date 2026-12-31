@@ -1,0 +1,224 @@
+E5 kernel boot 7 - Meizu 21 Note (m2468), 2026-12-31 (stage 2, flash round 5; vc-text=1, the kernel log on the panel)
+Firmware: boot_b keeps the boot-3 image (uefi-m2468 b20169d5a34bbc27d9cbd9a77f3c969307530197; not flashed since)
+Payload:  esp.img of CI run 52913845021 (device revision bf47988), 268435456 bytes = the whole rawdump partition,
+          sha256 9ef3e730f9102b2b1e71418b62a173a849bf5df2c8faf71deaa419cf1ef53eb5; the volume's kernel.macho
+          (142721024 bytes, sha256 2e0f9fdf... = the seal record) is built from the same sources as the one of boot 6;
+          the only change is vc-text=1 instead of -v (args = "vc-text=1 debug=0x14e autoreset=180 aks=1 aks-sls=3
+          aks-data-identity=1 aks-keybag=1 smp=1 armcpu-spi-ipi=1 armcpu-self-ipi=1 timebase-hz=24000000").
+Result:   The kernel's own text is on the panel. The last kernel line before the NVRAM events is XNU's IOFindBSDRoot
+          printing the matching dictionary it waits on: an IOMedia whose UUID is 84581E99-85BE-4957-AC53-2947E887B3E4,
+          the system volume of the OS profile - the kernel has run through its start-up and waits for the macOS root
+          volume, which does not exist on the phone yet (stage 3). After the 60 s timeout it took the macOS path for a
+          missing boot volume (IOSetRecoveryBoot: an NVRAM variable boot-picker-bringup-reason = missing-boot-media, then
+          Recovery), stopped inside the NVRAM code with "No nvram controller" as the last line, and stayed there: no
+          panic, no "Still waiting for root device" (not compiled into the macOS arm64 kernel), no reset.
+Identity fields (serialno, chipid, socid) are redacted; the raw outputs and the owner's photographs stay on the
+owner's machine.
+
+Precheck (read-only; fastboot 14:47:26, the phone had stayed in fastboot on slot b since 13:59:52)
+  unlocked: yes; current-slot: b; partition-size:rawdump 0x10000000 = esp.img 268435456 bytes
+  slot-successful:a yes, slot-unbootable:a no, slot-retry-count:a 6
+  slot-successful:b no, slot-unbootable:b no, slot-retry-count:b 2
+  battery-voltage 4360 mV
+
+Steps (each write confirmed by the owner in its own round)
+  1. fastboot --set-active=b                 14:50:06 (unlocked re-checked: yes)
+       Setting current slot to 'b' OKAY [0.009s]; slot b retry-count 2 -> 7 (slot a untouched, retry-count 6)
+  2. fastboot flash rawdump esp.img          14:50:44-14:50:51 (unlocked re-checked: yes, slot b re-checked)
+       Sending 'rawdump' (262144 KB) OKAY [6.050s], Writing 'rawdump' OKAY [0.163s]; total time 6.244s
+  3. fastboot reboot                         14:51:12    (kernel boot 7)
+     The owner photographed the panel three times at 14:55:28-14:55:29 (bottom, middle and top third of the text,
+     the camera turned by 180 degrees) and brought the phone back to fastboot: fastboot again at 14:57:24, 6 min 12 s
+     after the reboot; slot b retry-count 6 (one boot counted), slot-successful:b no, slot-unbootable:b no;
+     slot a untouched (successful yes, retry-count 6); battery 4359 mV.
+
+The panel (transcribed from the three photographs after turning them upright; a ? marks a word that is not
+certain at the photograph's resolution; the lines above the first one shown had scrolled off the panel)
+  ...talling bastion sendbox callback
+  calling ppc policy init for EndpointSecurity
+  Security policy loaded: EndpointSecurity Kernel Extension (EndpointSecurity)
+  calling ppc policy init for vtaguard
+  Security policy loaded: Guarded mode policy (vtaguard)
+  attempting to load 4 external trust cache modules
+  loaded external trust cache module: 0
+  loaded external trust cache module: 1
+  loaded external trust cache module: 2
+  loaded external trust cache module: 3
+  completed loading external trust cache modules
+  No POST boot-arg set.
+  IOG flags 0x63 (0x51)
+  ACMTRM: initU32FromEDTProp: aks_fastsla = 0xffffffff <-- not found.        (prefix blurred in the first lines)
+  ACMTRM: initU32FromEDTProp: /defaults/insecure_kpr = 0x1.
+  ACMTRM: lsFastSlaTarget: lsFastSla = YES.
+  AppleCredentialManager: init: initImpl: KE[1] (ready=NO MVP=NO SIN=YES SINT=YES USESEP=NO) -> true.
+  AppleCredentialManager: probe: probed KE[1] (ready=NO) -> true (score=0).
+  Copyright (c) 1992, 1986, 1989, 1991, 1993
+          The Regents of the University of California. All rights reserved.
+  MRC Framework successfully initialized
+  using 7662 buffer headers and 3079 cluster IO buffer headers
+  IOServicePM: kIOMessageSystemCapabilityChange: will 0xf->0xf
+  IOServicePM: systemPowerChange to 0x30
+  NFI: developer mode is force enabled on this platform
+  IOServicePM: kIOMessageSystemCapabilityChange: did 0xf->0xf
+  IOCPUInterruptController: not registry member at registerService()
+  Warning: arc4random not implemented          (three times)
+  AppleARMBootPerf: Error: profile handoff region not found (1)
+  AppleARMBootPerf: Error: failed to publish profile data (1)
+  AppleARMSFRManifest: Starting
+  AppleARMSFRManifest: Error: Failed to open reg-entry /chosen/secure-boot-hashes
+  AppleARMSFRManifest: Error: Failed to find property boot-manifest-hash
+  AppleARMSFRManifest: Error: Failed to find manifest hash
+  AppleARMSFRManifest: Error: Failed to locate manifest information
+  AppleARMSFRManifest: Error: Failed to find entry /chosen/iBoot
+  AppleARMSFRManifest: Error: Failed to publish sfr manifest
+  AppleCredentialManager: start: starting KE[1] (ready=NO) -> true.
+  AppleCredentialManager: initImpl: called, KE[1].
+  ACM: Env_SetVariableWithParams: set var[6] len=1 <00>.
+  ACM: InitCredentialEngine: Global credential set created, CS[20].
+  ACM: Env_SetVariableWithParams: set var[5] len=1 <00>.
+  ACM: Env_SetVariableWithParams: set var[23] len=1 <01>.
+  ACM: Env_SetVariableWithParams: set var[24] len=22 <4f637420333020323032362c2030313a32333a323300>.
+  ACM: Env_SetDataProvider: data provider *set* for var[25].      (the same for var[27], 36, 69, 75, 22, 29)
+  ACM: Env_SetVariableWithParams: set var[7] len=1 <00>.
+  ACM: Env_SetVariableWithParams: set var[26] len=1 <00>.
+  ACM: Env_SetVariableWithParams: set var[33] len=1 <01>.
+  ACM: Env_SetVariableWithParams: set var[34] len=1 <00>.
+  ACM: Env_SetDataProvider: data provider *set* for var[47].
+  ACM: SEPControl_SetCallback: ACM control provider *set* for control code[1].
+  ACMFirstResponderKernelService: init: called, .
+  ACM: init: called, .
+  ACMTRM-S: init: called, starting PersistentStore service.
+  ACMTRM-A: init: called, starting TRM Analytics service.
+  ACMTRM-C: init: called, starting AccessoryCache service.
+  ACMTRM: init: called, starting TRM service (BUILT: Oct 30 2026, 01:23:00).
+  ACMTRM: initU32FromBootArg: tru_default = 0xffffffff <-- not found.
+  ACMTRM: initU32FromBootArg: tru_enabled = 0xffffffff <-- not found.
+  ACMTRM: initU32FromEDTProp: /defaults/tru-enabled = 0xffffffff <-- not found.
+  ACMTRM: initU32FromBootArg: tru_unification = 0xffffffff <-- not found.
+  ACMTRM: initU32FromBootArg: tru_all_policy_modes = 0xffffffff <-- not found.
+  ACMTRM: initU32FromBootArg: tru_base_system = 0xffffffff <-- not found.
+  ACMTRM: initU32FromBootArg: hidra_default = 0xffffffff <-- not found.
+  ACMTRM: initU32FromBootArg: hidra_enabled = 0xffffffff <-- not found.
+  ACMTRM: initU32FromEDTProp: /defaults/hidra-enabled = 0xffffffff <-- not found.
+  ACMTRM: initU32FromEDTProp: /options/stress-track = 0xffffffff <-- not found.
+  ACMTRM: initU32FromBootArg: tru_change_policy_mode = 0xffffffff <-- not found.
+  ACMTRM: initU32FromBootArg: tru_profile = 0xffffffff <-- not found.
+  ACMTRM: initU32FromEDTProp: /defaults/tru-profile = 0xffffffff <-- not found.
+  ACMTRM: initU32FromBootArg: tru_analytics_period = 0xffffffff <-- not found.
+  ACMTRM: initU32FromBootArg: tru_acc_cache_size = 0xffffffff <-- not found.
+  ACMTRM: initU32FromBootArg: tru_acc_cache_expiration = 0xffffffff <-- not found.
+  ACMTRM: initU32FromBootArg: tru_reload_period_timeout = 0xffffffff <-- not found.
+  ACMTRM: initU32FromBootArg: tru_unlocked_period_timeout = 0xffffffff <-- not found.
+  ACMTRM: initU32FromBootArg: usb_standard_mode_timeout = 0xffffffff <-- not found.
+  ACMTRM: initU32FromBootArg: tru_policy_timeout = 0xffffffff <-- not found.
+  ACMTRM: initU32FromBootArg: usb_standard_mode_lock_timeout = 0xffffffff <-- not found.
+  ACMTRM: initU32FromBootArg: tru_grace_period_timeout = 0xffffffff <-- not found.
+  ACMTRM: initU32FromBootArg: tru_keep_enabled_during_apple_setup = 0xffffffff <-- not found.
+  ACMTRM: initU32FromBootArg: itru_hyst_period_timeout = 0xffffffff <-- not found.
+  ACMTRM: initU32FromBootArg: itru_grace_period_timeout = 0xffffffff <-- not found.
+  ACMTRM: _disableBy: [TRM ENABLED=YES] (mask=0, DISABLED) BY: Def=N Arg=N HW=N DT=N Env=N Ext=N Dev=N SEP=N SR=N | MC=N DW=N CB=N GS=N CP=N BS=N MB=N SC=N RS=N IB=N DM=N).
+  ACMTRM: _disableBy: [TRM ENABLED=YES] (mask=0, DISABLED) BY: Def=N Arg=N* HW=N DT=N Env=N Ext=N Dev=N SEP=N SR=N | ... (same list, N)
+  ACMTRM: _disableBy: [TRM ENABLED=NO] (mask=10, DISABLED) BY: Def=N Arg=N HW=N DT=Y* Env=N Ext=N Dev=N SEP=N SR=N | ... (same list, N)
+  ACMTRM: _disableBy: [TRM ENABLED=NO] (mask=110, DISABLED) BY: Def=N Arg=N HW=N DT=Y Env=N Ext=N Dev=N SEP=Y* SR=N* | ... (same list, N)
+  AssertMacros: data (value: 0x0), 'disable-transport-ns' property not found, file: /AppleInternal/Library/BuildRoots/.../Sources/AppleCredentialManager/AppleCredentialManager/ACMTRM: _loadDisabledByOSEnvironment: disabled by OSEnvironment = NO.
+  ACMTRM: _disableBy: [TRM ENABLED=NO] (mask=110, DISABLED) BY: Def=N Arg=N HW=N DT=Y Env=N* Ext=N Dev=N SEP=N SR=N | ... (same list, N)
+  ACMTRM: initU32FromEDTProp: /chosen/sepfv-load-at-boot = 0x0 <-- not found.
+  ACMTRM: _isSEPFvEnable: isSEPFvEnable = NO.
+  ACMTRM: _disableBy: [TRM ENABLED=NO] (mask=110, DISABLED) BY: Def=N Arg=N HW=N DT=Y Env=N Ext=N Dev=N SEP=Y* SR=N* | ... (same list, N)
+  ACMTRM: _disableBy: [TRM ENABLED=NO] (mask=110, DISABLED) BY: Def=N Arg=N HW=N DT=Y Env=N Ext=N Dev=N SEP=Y SR=N* | ... (same list, N)
+  AssertMacros: data (value: 0x0), 'external-boot' property not found, file: /AppleInternal/Library/BuildRoots/.../Sources/AppleCredentialManager/AppleCredentialManager/ACMTRM: _loadDisabledByExternalBoot: disabled by ExternalBoot = NO.
+  ACMTRM: _disableBy: [TRM ENABLED=NO] (mask=110, DISABLED) BY: Def=N Arg=N HW=N DT=Y Env=N Ext=N* Dev=N SEP=Y SR=N | ... (same list, N)
+  ACMTRM: prop__set: TRM_PolicyTimeout = 604800.
+  ACMTRM: prop__set: TRM_PolicyReason = Unrestricted(0).
+  ACMTRM: prop__set: G?/PolicyReason = Unrestricted(0).
+  ACMTRM: prop__set: TRM_ReloadPeriodTimeout = 2592000.
+  ACMTRM: prop__set: TRM_UnlockedPeriodTimeout = 86400.
+  ACMTRM: prop__set: HIDRM_PolicyEnabled = No(0).
+  ACMTRM: prop__set: I/PolicyReason = Unrestricted(0).
+  ACMTRM: prop__set: TRMKansasin_Generic = 1.
+  (the block from initU32FromEDTProp: /chosen/sepfv-load-at-boot to prop__set: TRMKansasin_Generic = 1 repeats once more)
+  IOBluetoothLocalDeviceService: init: called, .
+  apple_arch_model_service: init: returning, result = true.
+  AppleCredentialManager: initImpl: KE[1] INITED.
+  AppleCredentialManager: initImpl: returning, KE[1] -> true.
+  AppleCredentialManager: startImpl: called, KE[1].
+  AOC?: IOBSDCacheSetupEmpty: called, cacheSize=40 expiration=2592000.
+  RPX?: start: security_apx_acm_root pivoted: sysctl registered.
+  IOPlatformKernelService: start: called, .
+  @IOExternalMethodKernelService: start: returning, result = true.
+  AppleCredentialManager: startImpl: initializing power management.
+  AppleCredentialManager: startImpl: will join SEPManager's PM tree in getSEPEndpoint().
+  AppleCredentialManager: startImpl: registering notifications.
+  NFI: finished: 1 1
+  AppleCredentialManager: startImpl: KE[1] STARTED.
+  AppleCredentialManager: startImpl: returning, KE[1] -> true.
+  AppleCredentialManager: startImpl: called, KE[1] (ready=YES) -> true.
+  AppleCredentialManager: start: started KE[1] (ready=YES) -> true.
+  virtual boot CoreAnalyticsHub::start(IOService *):130:CoreAnalyticsHub start
+  Registered CoreAnalyticsHub functions with xnu.
+  virtual boot CoreAnalyticsHub::start(IOService *):229:CoreAnalyticsHub start completed
+  ktriege register_subsystem_strings: set subsystem 8 strings
+  d3l3?: done [96 MB total pool size, (64/32) split]
+  New alo? sorcompression implementation selected
+  d3l3_init?: Waiting for all the created d3l3 kernel threads to get scheduled at least once.
+  d3l3_init?: All the created d3l3 kernel threads have been scheduled at least once. Proceeding.
+  com.apple.AppleFSCompressionTypeZlib kmod start
+  iFault attach: All kernel threads created for interface lo0 have been scheduled at least once. Proceeding.
+  com.apple.AppleFSCompressionTypeZlib kmod start
+  apfs_module_start:3369: load: com.apple.filesystems.apfs, v3228.60.7, apfs-3228.60.7, 2026/10/30
+  ktriege register_subsystem_strings: set subsystem 7 strings
+  com.apple.AppleFSCompressionTypeDataless load succeeded
+  com.apple.AppleFSCompressionTypeZlib load successful
+  Setting up notifier for CoreAnalyticsHub
+  calling app_policy_init_for_RSP
+  calling app_policy_inited for RSP
+  RSP: HWW? pointer initialized
+  RSP: No recovery key set
+  Security policy loaded: Apple System Policy (RSP)
+  apfs_sysctl_register:1328: done registering sysctls.
+  skip attaching fsw to lo0 using legacy IX model
+  Waiting on <dict ID="0"><key>IOProviderClass</key><string ID="1">IOMedia</string><key>IOPropertyMatch</key><dict ID="2"><key>UUID</key><string ID="3">84581E99-85BE-4957-AC53-2947E887B3E4</string></dict></dict>
+  (System Event) [2140007557] [INFO] [Subsystem: nvram] [Event: write] boot-picker-bringup-reason as data with size 18
+  (System Event) [2140321753] [INFO] [Subsystem: nvram] [Event: sync] triggered
+  (System Event) [2141390051] [INFO] [Subsystem: nvram] [Event: sync] completed wit...
+  IONVRAMV3Handler.cpp:serializeVariables:633 - No nvram controller
+
+Interpretation
+  - vc-text=1 works. The panel shows the kernel's console as text from the kernel's console init on (the macOS profile's
+    macos-verbose-text-console.patch); the last lines were read from the photographs after turning them by 180 degrees
+    and enlarging them. The panel holds about 150 lines; what came before (the kernel version banner and the earliest
+    messages) had scrolled off and was not photographed.
+  - The start-up is a normal one. EndpointSecurity and vtaguard policies load, the four external trust cache modules
+    load (kern_trustcache.c: "loaded external trust cache module: %u"), the kexts of the prelinked collection start
+    (AppleCredentialManager and its TRM module, CoreAnalyticsHub, the AppleFSCompression kexts), the APFS module loads
+    (com.apple.filesystems.apfs v3228.60.7) and registers its sysctls, the Apple System Policy (RSP) loads. The many
+    "<-- not found" and "Error:" lines name Apple-only device-tree properties and boot arguments (/chosen/secure-boot-hashes,
+    boot-manifest-hash, /chosen/iBoot, the TRM and hidra properties) that this device tree does not have: expected on a
+    non-Apple platform. Three "Warning: arc4random not implemented" and "IOCPUInterruptController: not registry member
+    at registerService()" are noted for later; neither stopped the boot (the secondary CPUs ran: "All kernel threads
+    created for interface lo0 have been scheduled at least once").
+  - The kernel waits for the root device. "Waiting on <dict ...>" is IOFindBSDRoot (iokit/bsddev/IOKitBSDInit.cpp, 959:
+    IOLog("Waiting on %s") after serializing the matching dictionary): an IOMedia whose property UUID is
+    84581E99-85BE-4957-AC53-2947E887B3E4, the system volume of the OS profile (profile.toml: boot-uuid, apfs-preboot-uuid,
+    os_volume_uuid and the volume's root_match_volume_uuid). Nothing on the phone publishes such a media yet: the root
+    windows, the UFS reader and the root policies are the storage stage. This is the same point at which boots 5 and 6
+    stood with the logo and the progress bar.
+  - After the timeout it does not print "Still waiting for root device" and does not return to fastboot. ROOTDEVICETIMEOUT
+    is 60 s; on macOS arm64 that message is compiled out (IOKitBSDInit.cpp, "#if !XNU_TARGET_OS_OSX || !defined(__arm64__)")
+    and the kernel calls IOSetRecoveryBoot(BSD_BOOTFAIL_MEDIA_MISSING, NULL, true) instead: it writes the NVRAM variable
+    boot-picker-bringup-reason = missing-boot-media (18 bytes: the panel's "[Event: write] boot-picker-bringup-reason as
+    data with size 18"), then waits for the IONVRAM resource and writes boot-command = recover-system, then logs
+    "About to reboot into Recovery!" and panics on purpose. The panel shows the write, a sync and XNU's NVRAM handler
+    ending at "serializeVariables:633 - No nvram controller" (IONVRAMV3Handler.cpp), and nothing after it: no write of
+    boot-command, no "About to reboot into Recovery!", no panic text or panic screen, and the phone stayed on this
+    panel until the owner brought it back (fastboot 14:57:24, one boot counted). The kernel most likely waits forever
+    in IOSetRecoveryBoot for the IONVRAM resource (IOServiceWaitForMatchingResource("IONVRAM", UINT64_MAX)), which this
+    port does not publish - an inference from the source and the panel, not investigated further, because the path only
+    runs while the root volume is missing. The event numbers (2140007557 ...) are about 89 s if they count the 24 MHz
+    timebase: the wait ended roughly 29 s after the kernel's start plus the 60 s timeout.
+  - autoreset=180 did not fire: it acts on a panic, and this is not one. Until the root volume exists, every test ends
+    with the owner resetting the phone (hold power 10-15 s, then volume-down + power for fastboot).
+  - Next: stage 3 storage (the owner's route A, docs/RISK.md #1). For the bring-up of that stage it would help to make
+    the missing-root case return to fastboot by itself (an autoreset call in IOSetRecoveryBoot's MEDIA_MISSING path), so
+    that a kernel whose root reader fails to match does not need a manual reset; optional, to be decided with the first
+    storage build.
