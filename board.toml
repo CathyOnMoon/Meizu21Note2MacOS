@@ -177,6 +177,12 @@ trust_components = ["StaticTrustCache", "Cryptex1,SystemTrustCache", "Cryptex1,A
 # UNIXNU_UNIQUE_CHIP_ID) and stored in no repository; the images serve that device alone.
 chip_id = "6050"
 owned_memory_size = "0x180000000"
+# The Data seed (scripts/make-macos-data-seed.py) is always the packed DBRDISK1 format: a
+# 32 GiB logical volume in 21 MiB. The tree then carries PackedRAMDisk and DarwinBoot copies
+# the packed file. Without this key the tree says RAMDisk, the loader sizes the seed at its
+# logical 32 GiB and refuses it: the first kernel boot (2026-12-31, images of run
+# 52801980351) ended in the menu with "'macOS 27.3 (Meizu 21 Note)' returned: Bad Buffer Size".
+packed_data_ramdisk = true
 unique_chip_id = "required"
 
 [adt]

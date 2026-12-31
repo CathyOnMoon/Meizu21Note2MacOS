@@ -89,8 +89,8 @@ fastboot reboot
 ## 3. 阶段 2 起：加内核载荷（第一次只写 rawdump）
 
 阶段 2 的镜像（run 52801980351，2026-12-31）：`esp.img` 268,435,456 字节，正好等于 `rawdump` 的 256 MiB；
-`boot.img` 的 108 个模块与启动 3 的镜像清单一致（字节不同只是构建时间戳），所以 **`boot_b` 保留启动 3 的镜像，不重刷**。
-只换内核或内核参数时同样只需重刷 `rawdump`。
+`boot.img` 的 108 个模块与启动 3 的镜像清单一致（模块清单相同；字节为什么不同没有查过），所以 **`boot_b` 保留启动 3 的镜像，不重刷**。
+只换内核、内核参数或设备树时同样只需重刷 `rawdump`（2026-12-31 第 1 轮实测：只写 `rawdump` 后槽 a 的元数据不变）。
 
 前置同上，另加：`fastboot getvar partition-size:rawdump` 为 `0x10000000`（256 MiB），`esp.img` 不超过它。
 
@@ -106,16 +106,29 @@ fastboot --set-active=b
 fastboot reboot
 ```
 
-**期望的屏幕顺序**（拍照：每一屏都拍，前后重叠）：
-1. 调试文字滚过（启动 3 见过的那一段），然后 UniXNU 菜单——这次应该列出 **“macOS 27.3 (Meizu 21 Note)”** 条目，粉字 `no boot entry found` 消失。
-   没有这一条 = UEFI 没读到 `rawdump` 上的 FAT 卷（看页脚有没有 `UNIXNU:` 读盘的报错）。
-2. 倒计时 5 秒后进入 DarwinBoot：绿色进度块，然后 DarwinBoot 的加载日志（读 `kernel.macho` 136 MiB 需要几秒）。
+**期望的屏幕顺序**（拍照：每一屏都拍，前后重叠；最好录像——2026-12-31 的第一次启动里关键日志只停留了不到一秒）：
+1. 调试文字滚过（启动 3 见过的那一段），然后 UniXNU 菜单——列出 **“macOS 27.3 (Meizu 21 Note)”** 条目，粉字 `no boot entry found` 消失。
+   ✅ 2026-12-31 实测如此（`config: \EFI\UniXNU\unixnu.toml`）。没有这一条 = UEFI 没读到 `rawdump` 上的 FAT 卷（看页脚有没有 `UNIXNU:` 读盘的报错）。
+2. 倒计时 5 秒后菜单把加载日志盖在屏幕上：`UNIXNU: menu timeout: booting default 0`、`boot: entry 'xnu'`、FsImpl 对 `kernel.macho` 的
+   Open / Read 全部 Success（136 MiB，一两秒）、`handing off 0 stage1 text(s) to loader`。然后 DarwinBoot：绿色进度块和它的加载日志。
 3. 内核阶段条：内核入口处一条**蓝色**横条，开 MMU 前一条**品红**横条（都在绿色块的下方，各占 1/16 屏）。蓝条 = 内核真的开始跑了；品红条 = 走到了开 MMU。
 4. 之后黑屏或停在最后的画面：阶段 2 的内核没有显示驱动，是「盲跑」。能看到的只有恐慌屏（panic 时内核自己往帧缓冲上画字）。
 5. `autoreset=180`：内核起来 180 秒后自己复位 → ABL 再启动槽 b → 固件 → 菜单 → 再来一遍。**不要让它循环**：第一次测试到 3 分钟左右就长按电源结束。
 
-**判断**：有蓝条 = DarwinBoot 把内核装进内存并跳转成功；有品红条 = 内核走过了最早的汇编阶段；两者都没有 = 问题在 DarwinBoot 装载
-136 MiB 的 MH_FILESET 内核这一步（拍下 DarwinBoot 的日志）。
+**加载器在跳转前拒绝时的样子**：第 2 步之后菜单重绘，页脚 `timeout -1 ms`、`Select an entry`，中间一行 **`'macOS 27.3 (Meizu 21 Note)' returned: <状态>`**，
+倒计时不再走，手机就停在菜单上（不循环，可以慢慢拍照；看完组合键回 fastboot）。这是无害路径——内核没有运行，什么都没写。
+DarwinBoot 自己的那一行 `DARWINBOOT: …` 在清屏前一闪而过，拍不到就靠状态词对表：
+
+| `returned:` | 含义 | 本机记录 |
+|---|---|---|
+| `Bad Buffer Size` | 文件超过读取上限（内核 256 MiB、设备树 16 MiB…）、ramdisk 表不合法、内核参数超长，或 **内核窗口装不下**（`used > window − 32 MiB`） | 2026-12-31 第 1 次启动：设备树写 `RAMDisk`，加载器把打包的 32 GiB Data 种子按逻辑大小展开 → 超出 6 GiB 窗口。修法 `board.toml [payload.adt] packed_data_ramdisk = true`（`PITFALLS.md` 第 41 条） |
+| `Unsupported` | 异常级别不是 EL2，或菜单传了加载器不收的输入 | — |
+| `Compromised Data` | 设备树占位符与卷上的文件对不上（有 `PackedRAMDisk` 却给了整体镜像、缺 `TrustCache` 占位、信任缓存或 GPU 插件头不对） | — |
+| `Out of Resources` / 屏上画 `NO WINDOW` | 内存图里找不到 6 GiB 的连续可用内存给内核窗口（`owned_memory_size`）；屏上会列出最大的空闲段 | — |
+| `Load Error` | `kernel.macho` 不是加载器认得的格式（段的跨度超过 256 MiB、入口不在可执行段里…） | — |
+
+**判断**：有蓝条 = DarwinBoot 把内核装进内存并跳转成功；有品红条 = 内核走过了最早的汇编阶段；两者都没有、菜单回报 `returned:` = 问题在 DarwinBoot
+这一步，按上表对状态词；两者都没有、屏幕停在日志上不动 = 加载器画了 `NO WINDOW …` 或已跳转但内核没出条（拍下整屏）。
 
 ## 4. 回退与救砖
 

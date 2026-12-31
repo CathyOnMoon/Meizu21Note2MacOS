@@ -2,11 +2,13 @@
 
 > 每次构建、每次真机启动后更新本页。状态只升到证据支持的那一级（`AGENTS.md` 规则 5）。
 
-**当前：阶段 1（固件点亮）达成 —— 启动 3（2026-12-30 21:22）UEFI 跑完全部驱动和 BDS，UniXNU 菜单显示在屏幕上，固件领域 device-verified。
-阶段 2 的镜像已编出（2026-12-31 01:47，内核档 CI 第 10 次执行 run 52801980351 通过）：`esp.img`（256 MiB，内含 136 MiB 的 macOS 27.3 预链接内核
-和首次安装的 Data 种子）与 `boot.img`。下一步：把 `esp.img` 刷到 `rawdump`，做第一次内核启动——每条写命令单独一轮确认。**
+**当前：阶段 2 第一轮刷写与第一次内核启动已做（2026-12-31 08:52–09:04）：`esp.img`（run 52801980351）刷进 `rawdump`，槽 b 启动两次。
+UEFI 读到了 `rawdump` 上的载荷卷，UniXNU 菜单列出内核条目并自动进入；DarwinBoot 读完 136 MiB 内核后在窗口检查处拒绝——
+菜单回报 `'macOS 27.3 (Meizu 21 Note)' returned: Bad Buffer Size`，内核没有运行。根因是 `board.toml [payload.adt]` 漏了
+`packed_data_ramdisk = true`（设备树写 `RAMDisk`，加载器把打包的 32 GiB Data 种子按逻辑大小展开），已修并给 `check-adt.py`
+加了加载器算法重放。下一步：重编内核档，第二次刷 `rawdump`（只刷它）——每条写命令单独一轮确认。**
 **引导程序已由机主解锁**（2026-12-30，第三方途径），每次写之前都复核 `fastboot getvar unlocked` = `yes`。Flyme 在槽 a。
-启动 3 之后已回槽 a，Flyme 21:40 正常开机。仓库 secret `UNIXNU_UNIQUE_CHIP_ID` 已设（本机 chipid 的 SHA-256 前 8 位，数值不在任何文件里）。
+09:16 回槽 a 重启回 Flyme。仓库 secret `UNIXNU_UNIQUE_CHIP_ID` 已设（本机 chipid 的 SHA-256 前 8 位，数值不在任何文件里）。
 
 仓库：<https://github.com/CathyOnMoon/Meizu21Note2MacOS>（本仓库，topic `unixnu`）、
 <https://github.com/CathyOnMoon/uefi-m2468>（固件，`UniXNU/uefi-sheng` 的 fork，默认分支 `m2468`）。
@@ -48,7 +50,9 @@
 | **E4 启动 3** | ✅ **UniXNU 菜单显示** | 全部驱动、BDS、GOP 控制台、UniXNU 应用都跑通；`docs/evidence/e4-boot3-2026-12-30.txt` + 4 张裁剪照片；固件领域 **device-verified** |
 | **内核档 CI** | ✅ 第 10 次执行通过 | [run 52801980351](https://github.com/CathyOnMoon/Meizu21Note2MacOS/actions/runs/52801980351)（16 分 40 秒，revision `d560214`）；前 9 次各停在哪、怎么修的见「未验证」第 5 条的表 |
 | **阶段 2 镜像** | `esp.img` 268,435,456 字节（= `rawdump` 的 256 MiB） | sha256 `9415073e…`；`boot.img` 1,232,896 字节 sha256 `fa47a0cb…`（108 个模块，与启动 3 的镜像同一份清单，`scripts/check-images.py` 通过）；`kernel.macho` 142,721,024 字节 sha256 `4fcff590…`。载荷卷内容用 mtools 核对：`EFI/UniXNU/unixnu.toml`（条目「macOS 27.3 (Meizu 21 Note)」，倒计时 5 秒）+ `Payloads/kernel.macho`（打完入口探针、重新封印后 sha256 `59b0a055…`）、`kernel.macho.adt`、`kernel.macho.trustcache`、`kernel.macho.gpuaddon`、`scratch-data.img`。本地副本 `~/Projects/m2468/images/kernel-run-52801980351/`（含首次安装的 Data 种子） |
-| 回槽 a | ✅ 三次 | 每次都 `--set-active=a` + `reboot`，经机主确认；Flyme 都正常启动（adb `sys.boot_completed=1`、槽 `_a`） |
+| **阶段 2 刷写（第 1 轮）** | ✅ 2026-12-31 08:52 | 只写 `rawdump`（`esp.img` 268,435,456 字节 = 分区 256 MiB，Sending 6.194 s / Writing 0.173 s OKAY），`boot_b` 没动；逐条确认：flash → `--set-active=b` → reboot；两次启动测试都在 3 分钟左右由机主结束回 fastboot；09:16 `--set-active=a` + reboot |
+| **内核启动 1 / 2** | ✅ **UEFI 读到 `rawdump`、菜单列出内核条目** | 启动 1（08:53:30，机主口述）、启动 2（09:01:18，33 秒录像逐帧）：菜单 `config: \EFI\UniXNU\unixnu.toml`，条目「macOS 27.3 (Meizu 21 Note) xnu」，倒计时 5 秒自动进入，日志显示内核文件打开、读取全部 Success，然后菜单重绘停在 `'…' returned: Bad Buffer Size`（倒计时停止，不循环）。没有阶段色条：内核没跑。`docs/evidence/e5-kernel-boot1-2026-12-31.txt` + 2 张裁剪帧 |
+| 回槽 a | ✅ 四次 | 每次都 `--set-active=a` + `reboot`，经机主确认；四次 Flyme 都正常启动（adb `sys.boot_completed=1`、槽 `_a`；第四次 09:16 重启，约 4 分半后 adb 回来，比前几次慢——切槽后的第一次开机） |
 | 文档 | README / AGENTS / HARDWARE / PITFALLS / FLASHING / RISK / 本页 | — |
 
 ## 真机实测的 ABL 行为（21 Note，本机）
@@ -59,6 +63,8 @@
 - `--set-active=<槽>` → 目标槽元数据同样复位，ABL 会启动它（E4：槽 b 被启动了三次，boot.img 的 v4 头、
   gzip 内核字段、5 字节 ramdisk 都被接受）。
 - 重试计数：启动 1、2 各是一次失败启动 + 一次组合键进 fastboot = 7 → 5；启动 3（固件自己走到了「找不到系统」）7 → 6。再刷一次复位回 7。
+  内核启动两次（固件 → 菜单 → DarwinBoot 拒绝 → 菜单停住，机主组合键回 fastboot）：`--set-active=b` 后 7 → 6 → 5。
+- `fastboot flash rawdump`（256 MiB）之后槽 a 的元数据不变：刷前 `successful:a yes / retry-count 6`，刷完、切槽、启动一次之后的 08:56 读到同样的值。刷后没有单独读槽 b（紧接着 `--set-active=b` 把它复位成 7），所以「刷 rawdump 不动槽 b 元数据」没有直接证据，只是与 `flash boot_b` 复位的是**被刷那个槽**这一点一致。
 - 回到槽 a 后，槽 a 也变成 `successful:no`、`retry-count:7`——Flyme 完整启动一次后系统会重新标记（启动 2 之前
   `getvar` 已读到 `successful:a: yes`）。**所以回槽 a 之后要让手机正常开一次机，不要马上断电。**
 - 组合键（音量下 + 电源）进 fastboot 在固件死循环后可用（E4 实测三次）。
@@ -72,11 +78,15 @@
 
 ## 未验证 / 未知（按重要程度）
 
-1. **UEFI 能否读到 `rawdump`**：`UFSDxe` → `PartitionDxe` → `Fat` 都跑了，但 rawdump 上没有东西，所以还没真正读到过。放上载荷后看菜单是否列出载荷条目。
+1. ~~**UEFI 能否读到 `rawdump`**~~ ✅ 已验证（2026-12-31 内核启动 1 / 2）：`UFSDxe` → `PartitionDxe` → `Fat` 读到 `rawdump` 上的 FAT 卷，菜单来自卷内的 `unixnu.toml`，内核文件被完整读出（FsImpl 的 Open / Read 全部 Success）。
 2. **菜单按键输入**：`[Bds] Connect ConIn failed – Not Found!!!`，音量键现在不能选菜单项。前提是固件自己把 SPMI arbiter 配好（之后 `PmicDxeLa`、`ButtonsDxe` 才能回来），或者走 OTG 键盘（`UsbKbDxe` 在固件里）。
-3. **ABL 的另两条仍是魅族 20 结论**：83.5 MiB gunzip 上限、retry-count 归零自动回 fastboot（本机只测到 7 → 5 / 7 → 6）。
+3. **ABL 的另两条仍是魅族 20 结论**：83.5 MiB gunzip 上限、retry-count 归零自动回 fastboot（本机只测到 7 → 5 / 7 → 6 / 内核启动两次 7 → 5）。
 4. **UEFI 内存图**：沿用魅族 20；21 Note 运行时设备树里没有 ADSP MHI / Global Sync / TZ Stat 三块 no-map 区，待核对。
-5. **内核能不能起来**（镜像只到 host-verified）。第一次启动要回答四件事：UEFI 能不能读到 `rawdump` 上的 FAT 卷、菜单里出现内核条目（也就是第 1 条）；DarwinBoot 能不能把 136 MiB 的 MH_FILESET 内核装进内存；内核入口的蓝条、开 MMU 前的品红条出不出来（`docs/FLASHING.md` 第 3 节）；之后内核盲跑（阶段 2 没有显示驱动）到 `autoreset=180` 自己复位。固件和内核都没有温度管理，照旧 ≤ 3 分钟、人守着。
+5. **内核能不能起来**（镜像只到 host-verified）。第一次启动回答了两问：UEFI 读到了 `rawdump`（第 1 条）；DarwinBoot 把 136 MiB 的内核**读进了内存，但在窗口检查处拒绝**。
+   `DarwinBoot.c` 返回 `EFI_BAD_BUFFER_SIZE` 的四条路径里，命中的是 `used > window − 32 MiB`：设备树 `/chosen/memory-map` 写的是
+   `RAMDisk`（整体展开），而 Data 种子是 `DBRDISK1` 打包格式（逻辑 32 GiB、实际 21 MiB），加载器按 32 GiB 算——used 32,904.9 MiB 对窗口 6144 MiB。
+   写成 `PackedRAMDisk` 时同一算法得 used 157.0 MiB。原因：`board.toml [payload.adt]` 漏了 `packed_data_ramdisk = true`（参考板都有；阶段 B 建仓库时的遗漏）。
+   已修；`check-adt.py` 现在重放加载器的 memory-map 与窗口规则，拿手机上跑的那份 `board.toml` 跑就报出这条原因。还没回答的：内核入口的蓝条、开 MMU 前的品红条出不出来（`docs/FLASHING.md` 第 3 节）；之后内核盲跑（阶段 2 没有显示驱动）到 `autoreset=180` 自己复位。固件和内核都没有温度管理，照旧 ≤ 3 分钟、人守着。
 
    内核档 CI 的十次执行（2026-12-30 22:34 – 12-31 01:47）。每次执行 10–25 分钟，另外还要排 runner（排到约 15 分钟会被放弃、重新派发）：
 
@@ -93,7 +103,7 @@
 | 9 | 52797598267 | **预链接通过**（136 MiB 的 MH_FILESET 内核，配对完整、无缺项）；载荷步骤生成设备树时失败：`board.toml [adt]` 的表写法不对 | `1931c8f` 修 `[adt]`，加本机预检 `check-adt.py` |
 | 10 | 52801980351 | ✅ **通过**：`esp.img`、`boot.img`、`kernel.macho`、`package.manifest.json`（183 条补丁，设备仓库 `d560214`） | — |
 
-   本机有三个几秒钟的预检，派发前先跑（CI 在 images 步骤前也会跑后两个）：`scripts/check-xnu-patches.py`（183 个补丁能否打上）、`scripts/check-board-hooks-link.py`（钩子归档是否零 import）、`scripts/check-adt.py`（载荷的设备树能否生成）。
+   本机有三个几秒钟的预检，派发前先跑（CI 在 images 步骤前也会跑后两个）：`scripts/check-xnu-patches.py`（183 个补丁能否打上）、`scripts/check-board-hooks-link.py`（钩子归档是否零 import）、`scripts/check-adt.py`（载荷的设备树能否生成；`/chosen/memory-map` 是否写了 `PackedRAMDisk`、窗口大小是否合法；带 `--kernel`/`--ramdisk` 时按加载器算法重放 used 对窗口）。
 6. **触摸**：主线 Linux 移植里不通（硬件级）。macOS 下大概率靠按键 / USB。
 7. **持久存储**：macOS 根卷放哪里未解（`RISK.md` 第 1 条）。
 
@@ -101,9 +111,9 @@
 
 | 步骤 | 谁做 | 内容 |
 |---|---|---|
-| 阶段 2 刷写 | 你 + 代理 | 手机进 fastboot → 只读复核（`unlocked` = yes、当前槽 a、`partition-size:rawdump` = 256 MiB）→ 逐条确认：`fastboot flash rawdump esp.img` → `fastboot --set-active=b` → `fastboot reboot`。`boot_b` 保留启动 3 的镜像不重刷（内核档重编的 `boot.img` 模块清单相同，只差构建时间戳；少写一次少一分风险）。测试 ≤ 3 分钟 → 长按电源 → 音量下 + 电源进 fastboot → `--set-active=a` → `reboot`。`UNIXNU_LAB_PASSWORD` 未设，Data 种子里的账户 `unixnu` 密码是默认的 `password`（首次登录后改） |
+| 内核档重编（第 11 次执行） | 代理 | `board.toml` 加 `packed_data_ramdisk = true` 后重新派发内核档（Data 种子走缓存，不再新建）；产物下载后核对 SHA256SUMS、`check-images.py`、mtools 读卷内设备树是否 `PackedRAMDisk`、`check-adt.py --kernel … --ramdisk …` 重放 |
+| 阶段 2 刷写（第 2 轮） | 你 + 代理 | 手机进 fastboot → 只读复核（`unlocked` = yes、当前槽 a、`partition-size:rawdump` = 256 MiB）→ 逐条确认：`fastboot flash rawdump esp.img` → `--set-active=b` → `reboot`。`boot_b` 仍保留启动 3 的镜像不重刷。看菜单回报：出现阶段色条 = 内核在跑；仍是 `returned: …` = 加载器的新一条拒绝，记下文字。测试 ≤ 3 分钟 → 长按电源 → 音量下 + 电源进 fastboot → `--set-active=a` → `reboot`。`UNIXNU_LAB_PASSWORD` 未设，Data 种子里的账户 `unixnu` 密码是默认的 `password`（首次登录后改） |
 | 菜单按键输入 | 代理 | 根因是 SPMI：`ButtonsDxe` 依赖 `PmicDxeLa` 的两个协议，且经 SPMI 读 SDAM 按键。两条路：固件自己配置 SPMI arbiter，或加 USB 键盘路径 |
-| 阶段 2 刷写 | 你 + 代理 | 第一次写 `rawdump`（256 MiB，`esp.img`）单独一轮确认 + 风险说明；`boot_b` 若固件不变则不用重刷 |
 
 ## 证据目录约定
 
@@ -140,6 +150,18 @@
   `[adt.buttons]` 没按类型分表。修正 `board.toml`（`1931c8f`），新增本机预检 `scripts/check-adt.py`（旧 `board.toml` 一秒复现该错误），
   CI 改为「board host checks」一步跑两个预检。第 10 次派发。
 - **2026-12-31** 01:24–01:47 第 10 次执行（run 52801980351）**通过**：产物 `esp.img` 268,435,456 字节、`boot.img` 1,232,896 字节、`kernel.macho` 142,721,024 字节，
-  SHA256SUMS 全部核对；`scripts/check-images.py` 通过，108 个模块与启动 3 的镜像清单一致（镜像字节不同只是构建时间戳）。用 mtools 核对载荷卷：
+  SHA256SUMS 全部核对；`scripts/check-images.py` 通过，108 个模块与启动 3 的镜像清单一致（模块清单相同；两份 `boot.img` 的字节为什么不同没有查过——
+  2026-12-31 更正：此前写的「只差构建时间戳」没有验证，`SOURCE_DATE_EPOCH` 本来就是钉死的）。用 mtools 核对载荷卷：
   `unixnu.toml` 的条目和内核参数与配置一致，卷内 `kernel.macho` 的 sha256 与 `kernel.macho.crypto-hmac.json` 记录一致，`scratch-data.img` 与
-  `installation-seed-macos` 产物逐字节相同（已另存本地）。**下一步：`rawdump` 刷写确认轮。**
+  `installation-seed-macos` 产物逐字节相同（已另存本地）。
+- **2026-12-31** 08:48–09:04 **阶段 2 第 1 轮刷写 + 内核启动 1 / 2**：只读复核后逐条确认——`fastboot flash rawdump esp.img`（08:52:43，262144 KB，
+  6.4 秒）→ `--set-active=b`（08:53:09）→ `reboot`（08:53:30）。菜单从 `rawdump` 上的卷列出「macOS 27.3 (Meizu 21 Note)」并倒计时进入，
+  机主口述「闪过几行日志又重新回到菜单」；08:56 回 fastboot，机主选择先留在槽 b；09:01:18 第二次启动并录像（33 秒），09:04:25 回 fastboot。
+  录像逐帧：内核文件打开、读取全部 Success，`handing off 0 stage1 text(s) to loader`，然后菜单重绘停在
+  **`'macOS 27.3 (Meizu 21 Note)' returned: Bad Buffer Size`**；没有阶段色条。
+- **2026-12-31** 09:05–09:15 定位根因：`DarwinBoot.c` 四条 `EFI_BAD_BUFFER_SIZE` 路径逐条对照镜像——命中的是窗口检查。卷内设备树
+  `/chosen/memory-map` 是 `RAMDisk`，而 Data 种子是 `DBRDISK1`（逻辑 32 GiB）；加载器按展开大小算 used 32,904.9 MiB > 6144 − 32 MiB。
+  原因是 `board.toml [payload.adt]` 没有 `packed_data_ramdisk = true`（参考板 sheng、fuxi 都有）。修正 `board.toml`；
+  `scripts/check-adt.py` 加了 memory-map / 窗口检查和加载器算法重放（`--kernel`、`--ramdisk`）：修后 PASS（used 157.0 MiB），手机上跑的那份配置直接报出原因。
+  证据 `docs/evidence/e5-kernel-boot1-2026-12-31.txt` + 2 张裁剪帧。09:16:26 `--set-active=a`（确认），09:16:33 `reboot` 回 Flyme（确认）。
+  **下一步：内核档第 11 次执行 → 第二次刷 `rawdump`。**

@@ -1,0 +1,111 @@
+E5 kernel boot 1 - Meizu 21 Note (m2468), 2026-12-31
+Firmware: boot_b keeps the boot-3 image (uefi-m2468 b20169d5a34bbc27d9cbd9a77f3c969307530197,
+          boot.img of CI run 52757654611, sha256 aed1970a...; not flashed again)
+Payload:  esp.img of CI run 52801980351 (device revision d560214), 268435456 bytes = the whole
+          rawdump partition (0x10000000), sha256 9415073ea288c7e5db63fe68e8f9ed0ffccbd4069f606df23f1f5bb821fe5af9
+          EFI/UniXNU/unixnu.toml (entry 'macOS 27.3 (Meizu 21 Note)', timeout 5, initrd
+          Payloads/scratch-data.img), Payloads/kernel.macho 142721024 bytes, kernel.macho.adt,
+          kernel.macho.trustcache, kernel.macho.gpuaddon, scratch-data.img 21811344 bytes
+Result:   PAYLOAD MILESTONE - the firmware reads the payload volume from rawdump and the menu
+          lists the kernel entry; DarwinBoot reads the kernel collection and refuses the boot
+          before the kernel runs: the menu returns with
+          "'macOS 27.3 (Meizu 21 Note)' returned: Bad Buffer Size". Cause: board.toml [payload.adt]
+          lacked packed_data_ramdisk = true, so the device tree said RAMDisk and the loader sized
+          the packed 32 GiB Data seed at its logical size (see Interpretation). Fixed in board.toml;
+          the kernel tier has to be built and rawdump flashed again. The kernel has not run yet.
+Identity fields (serialno, chipid, socid) are redacted; the raw outputs and the recording stay on
+the owner's machine.
+
+Precheck (read-only; adb 08:48:21, fastboot 08:48:32)
+  slot before (adb): _a, boot_completed 1; battery level 100
+  adb reboot bootloader issued 08:48:25
+  unlocked: yes
+  current-slot: a
+  slot-successful:a yes, slot-unbootable:a no, slot-retry-count:a 6
+  slot-successful:b no, slot-unbootable:b no, slot-retry-count:b 6
+  partition-size:rawdump 0x10000000 (256 MiB) = esp.img 268435456 bytes; partition-type raw
+  partition-size:boot_b 0x6000000 (96 MiB)
+  battery-voltage 4365 mV
+
+Steps (each write confirmed by the owner in its own round)
+  1. fastboot flash rawdump esp.img          08:52:43-08:52:50 (unlocked re-checked: yes)
+       Sending 'rawdump' (262144 KB) OKAY [6.194s], Writing 'rawdump' OKAY [0.173s]
+       (the 'fetch:super' line the host fastboot prints first is refused by the ABL: unknown command; harmless)
+  2. fastboot --set-active=b                 08:53:09   Setting current slot to 'b' OKAY
+     after:    current-slot b, slot b successful no, retry-count 7
+  3. fastboot reboot                         08:53:30    (kernel boot 1, no recording)
+     The owner ended the test by holding power, then volume down + power:
+     fastboot again at 08:56:16 (2 min 46 s)
+     after:    current-slot b, slot b retry-count 6, slot a untouched (successful yes, retry-count 6),
+               battery 4367 mV
+     The owner chose to stay on slot b for a second, recorded boot.
+  4. fastboot reboot                         09:01:18    (kernel boot 2, recorded by the owner; 33 s video)
+     fastboot again at 09:04:25 (3 min 07 s; the limit was 3 minutes, the host polls every 5 s)
+     after:    current-slot b, slot b retry-count 5, battery 4363 mV
+  5. fastboot --set-active=a                 09:16:26    Setting current slot to 'a' OKAY (unlocked re-checked: yes)
+     after:    current-slot a, slot a successful no, retry-count 7 (the ABL resets the target slot's
+               metadata; Flyme marks it after its first boot), slot b retry-count 5
+  6. fastboot reboot                         09:16:33    back to Flyme on slot a
+
+What the panel showed (kernel boot 2, recording of 33 s read frame by frame)
+  0-2 s    fastboot text, then the MEIZU logo.
+  ~3-22 s  UEFI debug text as in boot 3 (Project Silicium 28.083, protocol installs,
+           AllocateX subtasks, "[Bds] Connect ConIn Failed - Not Found!!!").
+  ~23 s    The UniXNU menu from the configuration on the volume:
+             UniXNU (logo)  version 0.1.0
+             config: \EFI\UniXNU\unixnu.toml
+             1  macOS 27.3 (Meizu 21 N...   xnu        (highlighted)
+             2  Restart                     action
+             3  Power off                   action
+             Booting macOS 27.3 (Meizu 21 Note) in 5 s ... in 1 s
+             Up/Down: select entry   Enter: boot   Esc: stop timer   1-9: boot entry
+             drivers 0 loaded / 0 failed   kits 0   acpi 0
+           (e5-kernel-boot1-returned-2026-12-31.jpg shows this menu after the return)
+  ~29 s    The log (e5-kernel-boot1-log-2026-12-31.jpg):
+             UNIXNU: menu: shown 3 entries, default 0 'xnu', timeout 5000 ms, input yes, rotate 0 ms
+             UNIXNU: menu timeout: booting default 0
+             UNIXNU: boot: entry 'xnu' (macho 27.3 [Meizu 21 Note])
+             FsImpl: Open '\EFI\UniXNU\Payloads\kernel.macho' Success Success Success
+             RtlBoot: Create subtasks for task: Offset/BufferSize/Buffer = 0x.../0x10000/...   (UFS reads, hundreds)
+             FsImpl: Read '\EFI\UniXNU\Payloads\kernel.macho' Success Success Success Success
+             ...
+             UNIXNU: menu: handing off 0 stage1 text(s) to loader.
+             FsImpl: Open '\EFI\UniXNU\Payloads\kernel_macho' Success
+             FsImpl: Read '\EFI\UniXNU\Payloads\kernel_macho' Success Success Success Success
+  ~29.9 s  The screen clears (one frame) and the menu is drawn again, the countdown stopped:
+             UNIXNU: menu: shown 3 entries, default 0 'xnu', timeout -1 ms, input yes, rotate 0 ms
+             Select an entry
+             'macOS 27.3 (Meizu 21 Note)' returned: Bad Buffer Size
+             drivers 0 loaded / 0 failed   kits 0   acpi 0
+           No stage bar, no DARWINBOOT line on the panel: the loader's own message was on screen for
+           less than one frame of the recording (30 fps; the last log frame still shows the reads).
+  The menu then stays where it is (no loop), so the owner could end the test by hand.
+
+Interpretation
+  - The payload volume on rawdump is read by the firmware: the menu comes from unixnu.toml and
+    lists the kernel entry. The open question "does UEFI read rawdump" of stage 2 is closed.
+  - DarwinBoot (firmware b20169d) opened and read the whole 142721024-byte collection through the
+    FAT driver and the UFS stack (every Read Success), took the handoff from the menu and refused
+    the boot with EFI_BAD_BUFFER_SIZE, which the menu prints as "returned: Bad Buffer Size".
+  - DarwinBoot.c of UniXNU 58fd80fd returns EFI_BAD_BUFFER_SIZE in four places: the file reader
+    (size above the limit: kernel 256 MiB, tree 16 MiB, trust cache 16 MiB, addon 64 MiB, policies
+    128 MiB), the ramdisk layout (over 256 MiB or a broken DBRDISK1 table), the boot arguments
+    (over 1023 bytes or non-ASCII) and the window check "used > window - 32 MiB". Against the
+    images: kernel.macho 136.1 MiB, adt 16416, trustcache 451460, gpuaddon 296608, arguments 136
+    bytes, the seed passes the DBRDISK1 table checks (7 extents, 21811344 bytes consumed). What
+    fails is the window check, by the device tree:
+      /chosen/memory-map of kernel.macho.adt: RAMDisk, TrustCache, GpuAddon
+      /chosen/darwinboot-memory-size: 0x180000000 (6144 MiB)
+      scratch-data.img: DBRDISK1, logical 0x800000000 (32 GiB), 7 extents, 21 MiB of data
+    The tree names the seed RAMDisk (dense), so the loader sizes the ramdisk at the expanded
+    size: PlaceImage gives used = 32904.9 MiB against 6144 - 32 MiB. With PackedRAMDisk the same
+    arithmetic gives 157.0 MiB (kernel span 142721024, tree 16416, seed 21811344, 16 KiB steps).
+  - scripts/unixnu/devicetree.py writes PackedRAMDisk when [payload.adt] packed_data_ramdisk is
+    true; the seed tool (scripts/make-macos-data-seed.py) always packs. The reference boards
+    (sheng, fuxi) set the key; this repository did not - an omission of stage B, not a device or
+    firmware problem. Fixed in board.toml on 2026-12-31; scripts/check-adt.py now replays the
+    loader's memory-map and window rules and fails on the board.toml the phone ran.
+  - Consequence for the next round: only the payload changes (the device tree inside esp.img);
+    boot_b keeps the device-verified boot-3 image and the next flash is rawdump only.
+  - Slot b after the two kernel boots: successful no, unbootable no, retry-count 7 -> 6 -> 5. The
+    ABL counts a boot that does not mark the slot successful; nothing else changed on the phone.
