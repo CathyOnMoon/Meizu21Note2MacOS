@@ -143,11 +143,13 @@ panic_screen = true
 # have yet (touch, GPU, DPU scanout, wireless, audio, power) are added with that component.
 # autoreset returns the phone to the bootloader after the given seconds; uefi-watchdog stays
 # off because the Meizu firmware boots with the Gunyah watchdog disabled.
-# -v (verbose): the kernel's messages go to the panel. Without it only panics reach the screen
-# (kernel boot 5, 2026-12-31, showed the boot logo and a progress bar waiting for a root device
-# and nothing else).
+# vc-text=1: the kernel draws its console as text on the boot framebuffer (the macOS profile's
+# macos-verbose-text-console.patch). DarwinBoot reports a graphics console, so without it the
+# kernel only draws the boot logo and progress bar (kernel boot 5, 2026-12-31, waiting for a root
+# device with no text). -v is not an argument of this kernel: XNU does not parse it (Apple's own
+# boot loader does), and kernel boot 6 with -v showed no text either.
 kernel_args = [
-  "-v",
+  "vc-text=1",
   "debug=0x14e",
   "autoreset=180",
   "aks=1",

@@ -2,19 +2,36 @@
 
 按「最坏后果」排序。每条写清：什么会坏、怎么触发、本项目怎么规避、剩余风险多大。
 
-## 1. 持久存储：macOS 根卷放哪里（最大的未解风险）
+## 1. 持久存储：macOS 根卷放哪里（机主已选路线 A：从 userdata 划分区；动手前先做可行性验证）
 
-**问题**：完整的 macOS 要数 GB 的持久分区放系统卷和 Data 卷。手机上唯一够大的空闲空间在 `userdata`（约 449 GB，F2FS），
-而 `userdata` 是红线（里面是 Flyme 的全部数据）。UniXNU 官方只有一个**实验性**流程：缩小安卓 userdata、把空出来的空间给 macOS，
-依赖 TWRP Recovery。21 Note 有没有能用的 TWRP：**未知**。
+**问题**：内核启动 5（2026-12-31）证实内核停在等根设备。UniXNU 的根卷是一个整体：IPSW 的 `OS` 系统镜像（压缩 10.62 GiB，解压约
+15 GiB）和 `Cryptex1,SystemOS`（2.31 GiB）原样写在一个裸分区的固定偏移上（`SHNGROOT` 清单），内核经原生 UFS 适配器读取、按机主签名的
+根策略校验，之后才挂 Data 种子（构建脚本里 `XNU_OWNER_DATA_MOUNT` 依赖 `XNU_OWNER_BOOT_MANIFEST`，再依赖已认证的根卷元数据）——所以
+没有根卷窗口就没有 Data，不能只接一半。手机上没有能放下约 18 GiB 的空闲分区：`userdata` 464 GiB（499 GB，f2fs，加密，Flyme 全部数据）、
+`super` 8 GiB、`logdump` 512 MiB、`rawdump` 256 MiB。f2fs 不能原地缩小。
 
-**后果**：若走不通，macOS 只能每次从 RAM 种子启动（`data_gib = 32`，掉电即失），装不了 App Store 应用、登录状态不能持久保存。
-这不影响 Flyme，但影响最终目标。
+**机主决定（2026-12-31）**：路线 A——从 `userdata` 末尾划出约 20 GiB（含 Data 持久存储则约 56 GiB）给 macOS，`userdata` 重新格式化变小，
+Flyme 数据靠备份恢复；**明确接受改 GPT 的变砖风险**。没选的路线：USB-C 外接盘做根卷（不动分区，但要移植 USB 主机驱动并把根卷读取器
+从 UFS 泛化到通用块设备，数周工作量；用 macOS 时要插着盘）、先继续调研。
 
-**规避**：本项目在「阶段 7 存储」之前不动任何分区；动之前单独做可行性验证（TWRP 是否可用、缩小 userdata 是否保数据），
-并由机主单独决策。若机主不接受，替代路线是 USB-C 外接 SSD / U 盘作根卷（UEFI 有 USB 栈）或接受非持久运行。
+**可行性调研（2026-12-31，只查资料，未碰手机）**：
+- 21 Note 有非官方 TWRP（[ROM乐园](http://www.romleyuan.com/lec/read?id=1433)，`fastboot flash recovery twrp.img`；宣称可备份/恢复分区、
+  刷机、救砖；[下载页](http://www.romleyuan.com/lec/read?id=97)）。它能提供改 GPT、重格式化 data 所需的 root 环境。代价：TWRP 刷进
+  `recovery` 分区（本仓库原红线；可用官方卡刷包里的 recovery.img 刷回）。
+- 魅族 21 系列的 EDL 救砖存在但有两道门槛：需要 9008 工程线（可自制，见 [B站 BV1BVW6efE7y](https://www.bilibili.com/video/BV1BVW6efE7y)），
+  且线刷包不能跨机型（[魅族 21 的 9008 包](https://m.romjd.com/rom/detail/156077) 不能给 21 Note 用；21 Note 专用包待找）。
+- 先例：魅族 21 的 iOS 移植（UniXNU-meizu21-yish1）不动分区表，把系统卷写进 `userdata` 开头（`fastboot erase userdata` + 刷镜像）——
+  说明本机 ABL 的 fastboot 能直接写 userdata，但它清空安卓数据，不满足「保留 Flyme」。
+- 待核实（需 Flyme 运行时 adb 查）：userdata 是否启用 metadata 加密（决定 Flyme 首次启动会不会自动格式化变小后的分区）；TWRP 在本机
+  能否格式化/解密 data；ABL fastboot 能否刷写新分区名（否则从 TWRP 用 dd 写根卷）。
 
-**剩余风险**：中。不危及 Flyme。
+**后果**：走通则 macOS 与 Flyme 共存、各自持久；走不通则退回 USB-C 路线或非持久运行。
+
+**规避**（路线 A 的执行纪律）：每一步单独一轮确认并写明变砖风险；改表前把主/备两份 GPT 原样备份到 Mac 和 `rawdump`；在 TWRP 里先做
+只读演练（ parted / sgdisk 的 `--print` 与模拟）；改表后先确认 Flyme 能正常启动、恢复数据，再写 macOS 根卷；写 GPT 前确认 9008 救砖条件
+（工程线 + 21 Note 专用包）是否已具备，不具备则把这一步的风险等级如实告知机主后再决定是否继续。底线不变：不变砖、不损硬件。
+
+**剩余风险**：中高（GPT 写错且无 9008 救砖 = 变砖；不改 `xbl*`/`abl` 等底层，硬件不会损坏）。
 
 ## 2. 解锁本身（已发生）
 
@@ -140,7 +157,7 @@ macOS 的「设备身份」由平台种子（从 chipid 推算）和 ADT 里的 
 
 | # | 风险 | 最坏后果 | 危及 Flyme？ | 等级 |
 |---|---|---|---|---|
-| 1 | 持久存储没有落点 | macOS 只能非持久运行 | 否（不动分区前） | 中 |
+| 1 | 持久存储：路线 A 要改 GPT、重格式化 userdata（机主 2026-12-31 已选） | 改表写错 = 变砖（无 9008 救砖则不可恢复）；Flyme 数据清空需恢复 | **是**（仅改表那一步） | 中高 |
 | 2 | 解锁（第三方途径，**2026-12-30 已完成**） | 数据清空 / 硬砖 / 封机 | **是** | 已承担 |
 | 3 | 误写红线分区 | 变砖 / 丢 IMEI | **是** | 极低（流程规避） |
 | 4 | 槽 b 不可靠 | 黑屏重启循环 | 否 | 低（E4 实测可用） |
