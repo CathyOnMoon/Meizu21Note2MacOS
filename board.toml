@@ -127,9 +127,10 @@ ramdisk_compression = "none"
 [payload]
 # The FAT volume that goes to the rawdump partition. rawdump is 256 MiB on this phone (stage E1,
 # fastboot getvar all: 0x10000000; the mainline Linux port used only half of it), so the volume
-# is made at 256 MiB: it holds the prelinked macOS kernel collection and its sidecars,
-# uncompressed (the upstream DarwinBoot expands no compressed kernel member). A Data seed does
-# not fit here; it needs the persistent partition of the storage area.
+# is made at 256 MiB: it holds the prelinked macOS kernel collection, its sidecars and the packed
+# Data seed (21 MiB for a 32 GiB logical volume), uncompressed (the upstream DarwinBoot expands
+# no compressed kernel member). The system volume of macOS does not fit here: it needs the root
+# windows of the storage area.
 volume = "M2468ESP"
 size_mib = 256
 loader = "firmware"
@@ -142,7 +143,11 @@ panic_screen = true
 # have yet (touch, GPU, DPU scanout, wireless, audio, power) are added with that component.
 # autoreset returns the phone to the bootloader after the given seconds; uefi-watchdog stays
 # off because the Meizu firmware boots with the Gunyah watchdog disabled.
+# -v (verbose): the kernel's messages go to the panel. Without it only panics reach the screen
+# (kernel boot 5, 2026-12-31, showed the boot logo and a progress bar waiting for a root device
+# and nothing else).
 kernel_args = [
+  "-v",
   "debug=0x14e",
   "autoreset=180",
   "aks=1",
