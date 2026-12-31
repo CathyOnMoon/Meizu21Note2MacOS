@@ -11,7 +11,7 @@
 走进 Recovery 的路径、停在 NVRAM 那一步不动（macOS arm64 内核里没有 `Still waiting for root device`，也不会 autoreset，要手动回 fastboot）。**
 卡点就是阶段 3 存储：路线 A（从 userdata 划分区，`RISK.md` 第 1 条），先做可行性研究，每次写 GPT/userdata 单独确认。
 **引导程序已由机主解锁**（2026-12-30，第三方途径），每次写之前都复核 `fastboot getvar unlocked` = `yes`。Flyme 在槽 a。
-第 5 轮后手机仍在 fastboot / 槽 b（retry-count 6）。仓库 secret `UNIXNU_UNIQUE_CHIP_ID` 已设（本机 chipid 的 SHA-256 前 8 位，数值不在任何文件里）。
+第 5 轮后已回槽 a（15:33），Flyme 正常（15:34:01 开机完成）；槽 b 的 retry-count 6。仓库 secret `UNIXNU_UNIQUE_CHIP_ID` 已设（本机 chipid 的 SHA-256 前 8 位，数值不在任何文件里）。
 **本地编译已跑通**（Xcode 27.3 + brew llvm/lld 23.1.8；首轮内核 + 预链接约 2 分钟，之后内核 + 载荷 69 秒；产物按核对 CI 的同一套步骤验过：
 内核参数、Data 种子（`8584cd3a…`）逐字节相同，`check-adt.py` 通过，符号名与 CI 只差 `_OUTLINED_FUNCTION_N` 的编号，体积差 48 KiB 来自
 Xcode 27.3 对 26.6）。以后的内核改动先本地出镜像，CI 留作对照。
@@ -65,8 +65,8 @@ Xcode 27.3 对 26.6）。以后的内核改动先本地出镜像，CI 留作对�
 | **阶段 2 镜像（第 5 轮用）** | `esp.img` 268,435,456 字节（= `rawdump` 的 256 MiB），run 52913845021 | sha256 `9ef3e730…`；卷内 `kernel.macho` 142,721,024 字节 sha256 `2e0f9fdf…`（封印记录；构件里的 `7255ae1a…` 是打入口探针、重新封印之前的副本）；`boot.img` 1,232,896 字节 sha256 `c1507ed8…`（不刷）。与第 4 轮镜像唯一的差别是内核参数 `-v` → `vc-text=1`；设备树、Data 种子（`8584cd3a…`）相同。本地副本 `~/Projects/m2468/images/kernel-run-52913845021/` |
 | **阶段 2 刷写（第 5 轮）+ 内核启动 7**（14:50–14:57） | ✅ **内核日志上屏：内核在等 macOS 系统卷** | 逐条确认：`fastboot --set-active=b`（14:50:06，槽 b retry-count 2 → 7）→ `fastboot flash rawdump esp.img`（Sending 6.05 s / Writing 0.16 s OKAY）→ `fastboot reboot`（14:51:12）。机主 14:55:28 拍了三张（下 / 中 / 上三段；照片转了 180°，原图转正后逐行转录）：策略加载、4 个信任缓存模块、AppleCredentialManager 启动、APFS 模块加载、`Apple System Policy (RSP)`，最后一行内核日志 `Waiting on <dict … IOMedia … UUID 84581E99-85BE-4957-AC53-2947E887B3E4>`，随后三行 nvram 事件（`boot-picker-bringup-reason`，18 字节 = `missing-boot-media`）和 `IONVRAMV3Handler.cpp:serializeVariables:633 - No nvram controller`，没有 panic。机主回 fastboot 14:57:24；槽 b retry-count 7 → 6。`docs/evidence/e5-kernel-boot7-2026-12-31.txt` |
 | **本地编译** | ✅ 2026-12-31 15:10 | Xcode 27.3（`DEVELOPER_DIR`，不用 sudo）+ venv 3.12 + rust + bison + brew llvm/lld 23.1.8（不放进 PATH：UniXNU 的 `util.tool()` 会到 `/opt/homebrew/opt/llvm/bin` 找，内核因此和 CI 一样用 Xcode 的 clang）。`unixnu build kernel payload`：增量 69 秒；`payload.img` sha256 `9e954d77…`（256 MiB），卷内内核 142,671,872 字节 sha256 `62458003…`（封印记录）；核对同 CI（见上） |
-| 回槽 a | ✅ 四次（第 2、3、4、5 轮后机主选择先留在槽 b） | 每次都 `--set-active=a` + `reboot`，经机主确认；四次 Flyme 都正常启动（adb `sys.boot_completed=1`、槽 `_a`；第四次 09:16 重启，约 4 分半后 adb 回来，比前几次慢——切槽后的第一次开机）。第 3、4、5 轮后手机停在 fastboot / 槽 b，等下一轮 |
-| 文档 | README / AGENTS / HARDWARE / PITFALLS / FLASHING / RISK / 本页 | — |
+| 回槽 a | ✅ 五次（第 2、3、4 轮后机主选择先留在槽 b） | 每次都 `--set-active=a` + `reboot`，经机主确认；四次 Flyme 都正常启动（adb `sys.boot_completed=1`、槽 `_a`；第四次 09:16 重启，约 4 分半后 adb 回来，比前几次慢——切槽后的第一次开机）。第 3、4 轮后手机停在 fastboot / 槽 b 等下一轮；第五次 15:33（第 5 轮后，为了用 adb 做阶段 3 的只读采集），26 秒开机完成 |
+| **阶段 3 可行性采集（只读）** | ✅ 2026-12-31 15:34–15:50 | Flyme 下 adb 读 by-name 链接：6 个 LUN 各一张 GPT，`userdata` 是 LUN0 最后一项，启动链全在 LUN1/2/4；/data = f2fs + 元数据加密，内核 5.15.119（没有 f2fs 在线缩小）；TWRP 镜像离线拆包：m2468 专用、带 sgdisk、adb 即 root、不含内核。`docs/evidence/e6-stage3-layout-2026-12-31.txt` |
 
 ## 真机实测的 ABL 行为（21 Note，本机）
 
@@ -135,7 +135,8 @@ Xcode 27.3 对 26.6）。以后的内核改动先本地出镜像，CI 留作对�
 
 | 步骤 | 谁做 | 内容 |
 |---|---|---|
-| 阶段 3：存储（路线 A）可行性研究，不动手机 | 代理 | 读 GPT 两份头并备份到 Mac；确定编辑工具与恢复路径；Flyme 运行时查 `fstab` / `/proc/mounts`（userdata 的 f2fs 与加密）、fastboot 对未知分区名的行为；取 21 Note 的 TWRP 并核对；问机主 9008 工程线与 21 Note 专用包 |
+| 阶段 3：拿到 root 读 GPT | 你 + 代理 | 你下载 Flyme 官方完整包放桌面 → 我提取原厂 boot.img → 逐条确认：`boot_b` 临时放原厂 boot.img、`recovery_b` 放 TWRP、槽 b 进 recovery → root adb 读六张 GPT（两份头）备份到 Mac、`blockdev --getss`、LBA 顺序 |
+| 阶段 3：不动手机先做的 | 代理 | GPT 拆分脚本（复用 UniXNU `gpt.py`，离线算新表，TWRP 只写回读）；根卷镜像（IPSW 的 OS / SystemOS / App 组件，约 14 GB）；内核侧（ShengUfs + 分区名补丁 + root policies / boot manifest / RamBlock） |
 | 阶段 3：内核侧 + 根卷镜像 | 代理 | 作为一个单元：ShengUfs 与 source storage、root policies、boot manifest、RamBlock、数据卷挂载（`UniXNU-sheng` 的 defconfig 选项），本地编译；根卷镜像（OS 11.4 GB + SystemOS 2.3 GB 下载，`build-userdata-root-image.py`）。之后每次 GPT / userdata 写入单独一轮确认并写明变砖风险 |
 | 内核小改（可选） | 代理 | 让「找不到根卷」也自动回 fastboot：在 `IOSetRecoveryBoot` 的 MEDIA_MISSING 路径里接 `autoreset`（本地编译 1–2 分钟）；与第一份存储构建一起决定 |
 | 回槽 a | 你 + 代理 | 想用 Flyme 时：逐条确认 `fastboot --set-active=a` → `fastboot reboot`（槽 b retry-count 归零固件也会自动回槽 a，不会变砖） |
@@ -226,3 +227,9 @@ Xcode 27.3 对 26.6）。以后的内核改动先本地出镜像，CI 留作对�
   证据 `docs/evidence/e5-kernel-boot7-2026-12-31.txt`。同日 14:35–15:10 本地编译跑通：Xcode 27.3；brew llvm/lld 直连 ghcr 只有 184 KiB/s，
   改用清华 bottle 镜像 1 分半装完；`unixnu build kernel payload` 增量 69 秒，产物按 CI 同一套步骤核对通过。
   **下一步：阶段 3 存储（路线 A）可行性研究。**
+- **2026-12-31** 15:33–15:34 回槽 a（逐条确认：`--set-active=a` → `reboot`），Flyme 26 秒开机完成。15:34–15:50 阶段 3 可行性采集（只读）：
+  Flyme 下 adb 读到 6 个 LUN 的 by-name 映射——`userdata` 是 LUN0 最后一项，启动链全在 LUN1/2/4，改 LUN0 碰不到它们；/data 是 f2fs + 元数据加密，
+  内核 5.15.119 没有 f2fs 在线缩小，官方工具的无损路线走不通 → 改 GPT + Flyme 恢复出厂；机主下载的 TWRP 离线拆包：m2468 专用、带 sgdisk、
+  adb 即 root，但不含内核（要用当前槽 boot 里的内核）→ 在槽 b 跑需要原厂 boot.img，要 Flyme 官方完整包。机主：9008 线和包都没有，暂不准备。
+  证据 `docs/evidence/e6-stage3-layout-2026-12-31.txt`。
+  **下一步：等机主的 Flyme 完整包；同时做 GPT 拆分脚本、根卷镜像下载、内核侧。**

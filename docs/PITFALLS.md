@@ -79,3 +79,15 @@
 装好的 `/opt/homebrew/opt/llvm/bin` **不要加进 PATH**：CI 的内核构建用 Xcode 的 clang，brew llvm 在 PATH 上会让本机内核和 CI 不再可比；
 UniXNU 的 `util.tool()` 在 PATH 上找不到时会自己去 `/opt/homebrew/opt/llvm/bin`、`/opt/homebrew/opt/lld/bin` 找，载荷步骤的入口探针
 （`llvm-nm`、`ld.lld`、`llvm-objcopy`、`llvm-size`、`llvm-readelf`）靠这个过。 | 本机 2026-12-31；`UniXNU/scripts/unixnu/util.py`（`EXTRA_BIN`） |
+| 49 | **21 Note 的分区分在 6 个 UFS LUN 上，`userdata` 是 LUN0 的最后一项；改 LUN0 的 GPT 碰不到启动链**：Flyme 下 `ls -l /dev/block/bootdevice/by-name/`
+（shell 用户就能读，不需要 root）给出映射——`sda`=LUN0：ssd、persist、misc、…、super(18)、metadata(21)、rawdump(22)、userdata(23)；`sdb`/`sdc`=xbl_a/b；
+`sde`=LUN4：uefi、aop、tz、hyp、modem、abl、boot、recovery、vendor_boot、init_boot、dtbo、vbmeta…78 个。所以最坏情况（LUN0 主 GPT 写坏）Flyme 起不来，
+但 ABL / fastboot 还在，备份 GPT 可写回。`/sys/block/*/size`、`/proc/partitions` 对 shell 用户是 Permission denied，LBA 偏移和原始 GPT 要 root 才能读。
+Flyme 的 /data 是 f2fs + 元数据加密（挂 dm-57），内核 5.15.119——**没有 `F2FS_IOC_RESIZE_FS`**（主线 6.6 才有），UniXNU 的
+`scripts/dual_sys/partition.py` 无损缩小在这台机器上走不通。 | 本机 2026-12-31 15:34，Flyme 下 adb 只读采集；`docs/evidence/e6-stage3-layout-2026-12-31.txt` |
+| 50 | **魅族 21 Note 的 TWRP 镜像不含内核：recovery 模式用当前槽 `boot` 分区里的内核**。ROM乐园的 `twrp_Meizu21Note.img` 是 Android boot image v4，
+`kernel_size = 0`、ramdisk 约 48 MiB（lz4）。在槽 a 上配 Flyme 的内核没问题；在槽 b 上 `boot_b` 是本移植的 UEFI，TWRP 起不来。要在槽 b 用它，
+`boot_b` 得临时放回 Flyme 原厂 boot.img（从 Flyme 官方完整包的 payload.bin 提取）。包里另有 `misc.bin`（`boot-recovery` 命令块，要写 `misc`——
+红线分区，不要用；ABL 的 fastboot 菜单本身能选 recovery mode）。离线拆包：ramdisk 是 `02 21 4c 18` 开头、后面直接跟「压缩块长度 + LZ4 块」
+（没有标准 legacy 格式的块大小字段），lz4 命令行不认，要用 python-lz4 的 `block.decompress(…, uncompressed_size=8 MiB)` 逐块解。 |
+本机 2026-12-31 15:40；`docs/evidence/e6-stage3-layout-2026-12-31.txt` |

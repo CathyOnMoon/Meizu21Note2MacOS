@@ -22,14 +22,26 @@ Flyme 数据靠备份恢复；**明确接受改 GPT 的变砖风险**。没选�
   且线刷包不能跨机型（[魅族 21 的 9008 包](https://m.romjd.com/rom/detail/156077) 不能给 21 Note 用；21 Note 专用包待找）。
 - 先例：魅族 21 的 iOS 移植（UniXNU-meizu21-yish1）不动分区表，把系统卷写进 `userdata` 开头（`fastboot erase userdata` + 刷镜像）——
   说明本机 ABL 的 fastboot 能直接写 userdata，但它清空安卓数据，不满足「保留 Flyme」。
-- 待核实（需 Flyme 运行时 adb 查）：userdata 是否启用 metadata 加密（决定 Flyme 首次启动会不会自动格式化变小后的分区）；TWRP 在本机
-  能否格式化/解密 data；ABL fastboot 能否刷写新分区名（否则从 TWRP 用 dd 写根卷）。
+- **核实结果（2026-12-31 15:33–15:50，只读；`docs/evidence/e6-stage3-layout-2026-12-31.txt`）**：
+  - 分区分在 6 个 UFS LUN 上，各自一张 GPT：`userdata` 是 **LUN0（`sda`）的最后一项**（第 23 项）；xbl 在 LUN1/2，boot / recovery / abl / tz
+    等整条启动链在 LUN4（`sde`）。**只改 LUN0 的 GPT 碰不到启动链**：最坏情况是 Flyme 找不到 /data 或 super，fastboot 仍在，备份 GPT 可写回。
+  - Flyme 的 /data：f2fs + 元数据加密（`metadata_encryption`，挂在 dm-57 上），内核 **Linux 5.15.119**。UniXNU 官方的双系统分区工具
+    （`scripts/dual_sys/partition.py`）靠在线缩小 f2fs（`F2FS_IOC_RESIZE_FS`，主线 6.6 才有），本机内核没有 → 无损缩小走不通，
+    路线 A = 改 GPT + Flyme 恢复出厂（/data 重格式化），数据从备份恢复。
+  - TWRP（ROM乐园包，机主下载）离线拆包：m2468 专用（2025-08-10 构建）、带 sgdisk / busybox、adb 直接 root，fstab 记录了本机的加密方案；
+    但 recovery 镜像**不含内核**，要用当前槽 `boot` 分区里的内核——在槽 b（`boot_b` 是本移植的 UEFI）跑不起来。不碰槽 a 的做法：
+    `boot_b` 临时放回 Flyme 原厂 boot.img、TWRP 刷进 `recovery_b`、在槽 b 进 recovery；两样原厂镜像都要从 **Flyme 官方完整包**提取。
+  - UniXNU 的 UFS 驱动写死在 LUN0 找名为 `userdata` 的分区：新分区要配一个板级补丁改名字。
+  - 机主 2026-12-31：9008 工程线和 21 Note 专用包都没有，决定暂不准备（只是救砖用）；改 GPT 那一轮再提醒一次。
+- 还没核实的：ABL fastboot 能否刷写新分区名（改表后用 `getvar partition-size:<新名>` 试，不行就从 TWRP 用 dd 写根卷）；
+  LUN0 的逻辑块大小和 LBA 顺序（要读原始 GPT）。
 
 **后果**：走通则 macOS 与 Flyme 共存、各自持久；走不通则退回 USB-C 路线或非持久运行。
 
 **规避**（路线 A 的执行纪律）：每一步单独一轮确认并写明变砖风险；改表前把主/备两份 GPT 原样备份到 Mac 和 `rawdump`；在 TWRP 里先做
 只读演练（ parted / sgdisk 的 `--print` 与模拟）；改表后先确认 Flyme 能正常启动、恢复数据，再写 macOS 根卷；写 GPT 前确认 9008 救砖条件
-（工程线 + 21 Note 专用包）是否已具备，不具备则把这一步的风险等级如实告知机主后再决定是否继续。底线不变：不变砖、不损硬件。
+（工程线 + 21 Note 专用包）是否已具备，不具备则把这一步的风险等级如实告知机主后再决定是否继续（机主 2026-12-31 已知情并选择暂不准备，改表那轮再确认）。
+  底线不变：不变砖、不损硬件。
 
 **剩余风险**：中高（GPT 写错且无 9008 救砖 = 变砖；不改 `xbl*`/`abl` 等底层，硬件不会损坏）。
 

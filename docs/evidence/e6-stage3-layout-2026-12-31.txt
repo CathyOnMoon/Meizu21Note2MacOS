@@ -1,0 +1,94 @@
+E6 stage 3 feasibility, read-only - Meizu 21 Note (m2468), 2026-12-31 15:33-15:50 (route A: carve a partition out of userdata)
+Nothing in this record writes to the phone. Two sources: (1) Flyme running on slot a, collected over adb as the shell
+user (no root; sysfs block attributes are denied there, so LBA offsets and the raw GPT are not in it); (2) the
+third-party TWRP image the owner downloaded, unpacked offline on the Mac. Identity fields (serialno, chipid, socid)
+are redacted; the raw outputs stay on the owner's machine (evidence/e5-return-a5-2026-12-31/).
+
+Return to slot a (each write confirmed by the owner in its own round)
+  precheck 15:33:13: unlocked yes, current-slot b, retry-count b 6, slot a untouched (successful yes, retry-count 6)
+  1. fastboot --set-active=a   15:33:24   OKAY [0.036s]; slot a retry-count 7, successful:no (until Flyme boots once)
+  2. fastboot reboot           15:33:34   OKAY
+  Flyme: sys.boot_completed=1 at 15:34:01; slot_suffix _a, verifiedbootstate orange, flash.locked 0;
+         ro.build.version.release 16, ro.build.type user, ro.debuggable 0.
+
+1. Partition layout as Linux sees it (ls -l /dev/block/bootdevice/by-name/)
+   Six UFS LUNs, each with its own GPT (/dev/block/sda ... sdf):
+     LUN 0 sda  23 entries: ssd(1) persist(2) misc(3) keystore(4) frp(5) private(6) param(7) rstinfo(8) reserved(9)
+                              camera(10) display(11) erf_a(12) erf_b(13) logo_a(14) logo_b(15) proinfo(16) ftest(17)
+                              super(18) vbmeta_system_a(19) vbmeta_system_b(20) metadata(21) rawdump(22) userdata(23)
+     LUN 1 sdb   5 entries: xbl_a, xbl_config_a, multiimgqti_a, multiimgoem_a, apdp
+     LUN 2 sdc   5 entries: xbl_b, xbl_config_b, multiimgqti_b, multiimgoem_b, apdpb
+     LUN 3 sdd   3 entries: ALIGN_TO_128K_1, cdt, ddr
+     LUN 4 sde  78 entries: the A/B boot chain and firmware - uefi, aop, aop_config, tz, hyp, modem, bluetooth, mdtp,
+                              abl, dsp, keymaster, boot, devcfg, qupfw, vbmeta, dtbo, uefisecapp, imagefv, shrm,
+                              vm-bootsys, cpucp, featenabler, vendor_boot, qweslicstore, recovery, xbl_ramdump,
+                              rticmpdata, init_boot (a = 1-24 and 26-30, b = 31-54 and 55-59), then qmcs, devinfo, dip,
+                              splash, limits, limits-cdsp, toolsfv, logfs, logdump(67), storsec, uefivarstore, secdata,
+                              vm-data, vm-persist, mdcompress, connsec, tzsc, spunvm, xbl_sc_test_mode, xbl_sc_logs
+     LUN 5 sdf   5 entries: ALIGN_TO_128K_2, modemst1, modemst2, fsg, fsc
+   Sizes of the LUN 0 entries from E1 (fastboot getvar all): ssd 8 KiB, persist 32 MiB, misc 1 MiB, keystore 0.5 MiB,
+   frp 0.5 MiB, private 7 MiB, param 4 MiB, rstinfo 20 MiB, reserved 64 MiB, camera 100 MiB, display 100 MiB,
+   erf_a/b 16 MiB, logo_a/b 128 MiB, proinfo 0.25 MiB, ftest 1 MiB, super 8192 MiB, vbmeta_system_a/b 64 KiB,
+   metadata 64 MiB, rawdump 256 MiB, userdata 475286 MiB (464.15 GiB).
+   Findings: userdata is the last entry of LUN 0 (the last in index order; the LBA order is to be read from the raw GPT).
+   The boot chain (xbl on LUN 1/2, boot / recovery / vendor_boot / init_boot / abl / tz on LUN 4) lives on other LUNs:
+   a change to LUN 0's GPT cannot touch the partitions the ABL boots from. 119 partitions in total (E1).
+
+2. Flyme's data (read-only, shell user)
+   /proc/mounts: /data = /dev/block/dm-57 f2fs (noatime, discard, ...); /metadata = /dev/block/by-name/metadata f2fs
+   /vendor/etc/fstab.qcom:
+     /dev/block/bootdevice/by-name/userdata  /data  f2fs  noatime,nosuid,nodev,discard,reserve_root=131072,resgid=1065,fsync_mode=nobarrier,inlinecrypt,compress_mode=user,...
+     /dev/block/by-name/metadata             /metadata f2fs noatime,nosuid,nodev,discard,fsync_mode=strict  wait,check,formattable,first_stage_mount
+   properties: ro.crypto.state encrypted, ro.crypto.type file, ro.crypto.metadata.enabled true,
+               ro.boot.dynamic_partitions true, ro.board.platform kalama, ro.hardware qcom
+   kernel: Linux version 5.15.119-android13-8-g6ff5097ee32a-ab1764665171 (Flyme's own 5.15 kernel)
+   df /data: 464G size, 9.3G used.
+   Findings: /data is f2fs under metadata encryption (a device-mapper mapping of the whole userdata partition), i.e. the
+   layout UniXNU's dual-system tool accepts ("one full-length device-mapper mapping backed only by userdata"), but its
+   online F2FS shrink needs the recovery kernel to implement F2FS_IOC_RESIZE_FS, which mainline has since 6.6: Flyme's
+   5.15 kernel does not have it, and a TWRP for this phone runs on that same kernel (see 3). The official
+   scripts/dual_sys/partition.py apply flow therefore cannot shrink /data in place on this phone. Route A here means:
+   change LUN 0's GPT (userdata smaller, a new partition in the freed range), then let Flyme format /data again
+   (the owner's Flyme data comes back from the owner's backups).
+
+3. The TWRP image (ROM乐园 "魅族21Note-TWRP刷入工具", downloaded by the owner), unpacked offline
+   twrp_Meizu21Note.img  104857600 bytes (= the 100 MiB recovery partition)  sha256 478fb108cd09a026817f366679d220deb6e22d85f1a82159395b6cd18a26e594
+   misc.bin 8192 bytes (the bootloader command "boot-recovery" for the misc partition; not used here - misc is off limits)
+   Android boot image header v4: kernel_size 0, ramdisk_size 49950934 (lz4), signature_size 0, no command line; the
+   rest of the image is zero padding. The ramdisk (110763776 decoded bytes, one cpio archive, 3843 entries) is a TWRP
+   built for this device: ro.product.system.name twrp_m2468, ro.board.platform meizu_sm8550, fingerprint
+   Meizu/twrp_m2468/m2468:99.87.36/BP2A.250605.031.A2/eng.adonto:eng/test-keys, built 2025-08-10 (CST).
+   - No kernel in the image: recovery mode takes the kernel from the boot partition of the active slot. On slot a that
+     is Flyme's 5.15 kernel; on slot b it is this port's UEFI (boot_b), so the image cannot run on slot b as it is.
+   - Root ADB without authorisation: ro.adb.secure 0, ro.secure 0, ro.debuggable 1, persist.sys.usb.config adb,
+     adbd started with --root_seclabel=u:r:su:s0 --device_banner=recovery.
+   - Tools in the ramdisk: sgdisk, busybox, toybox, dd, blockdev, make_f2fs, fsck.f2fs, mke2fs, resize2fs, fastbootd
+     (AArch64 ELF files), plus the Qualcomm keymint / qseecomd / prepdecrypt pieces TWRP uses to decrypt /data.
+   - recovery.fstab knows this device's encryption: /data f2fs with
+     fileencryption=aes-256-xts:aes-256-cts:v2+inlinecrypt_optimized+wrappedkey_v0, metadata_encryption=aes-256-xts...,
+     keydirectory=/metadata/vold/metadata_encryption. Whether it decrypts Flyme's /data is untested (it is not needed
+     for the GPT-only route).
+   - Nothing world-writable and no script that writes partitions was found in a scan of the ramdisk's scripts and
+     init files; the package also carries Windows adb.exe / fastboot.exe (not used).
+   Findings: the image is a usable root-ADB recovery for this phone only with Flyme's kernel under it. To run it without
+   touching slot a, boot_b would temporarily carry Flyme's stock boot image (kernel) and recovery_b the TWRP ramdisk,
+   with slot b active; alternatively recovery_a takes it (slot a's own recovery), which leaves Flyme without its stock
+   recovery until it is flashed back. Both need Flyme's stock boot / recovery images for the installed version, which
+   come from Flyme's full firmware package (payload.bin), not from the phone (reading boot_a needs root).
+
+4. What the UFS driver expects (UniXNU-sheng, RootLayout.h of the m2381 copy)
+   "Find the partition named "userdata" in LUN 0's primary GPT (4096-byte sectors)": static const char wanted[] = "userdata".
+   The root windows, the persistent Data store and the log reserve are placed inside that partition. UniXNU's dual-system
+   guide says the same ("Image-builder and UFS-driver configuration remain separate tasks"): a second partition needs the
+   driver's name changed (a board patch or a pinned fork of the ShengUfs component). userdata on LUN 0 is what the driver
+   assumes; the logical block size of LUN 0 is to be confirmed from the raw GPT (blockdev --getss in a root recovery).
+
+Open items before any GPT write
+  - Raw GPT of all six LUNs (both header copies) read with root and saved on the Mac; LBA order and 4096-byte sectors.
+  - The split computed offline with UniXNU's gpt.py (scripts/dual_sys/gpt.py: read_gpt, GPT.split) and written by the
+    recovery in the tool's order (backup first, read back, primary, read back); the new partition's size = the root image
+    (OS + SystemOS + App windows, about 18 GiB) + log reserve + Data store, to be fixed by the first image build.
+  - Flyme's full firmware package for the installed version on the Mac (stock boot / recovery images).
+  - Unbrick path: fastboot stays available as long as LUN 4 is intact; the LUN 0 backup GPT restores a bad primary;
+    EDL (9008) needs an engineering cable and a 21 Note package - the owner has neither yet (owner, 2026-12-31: neither
+    at hand, to be prepared if it ever bricks; see docs/RISK.md #1).
