@@ -10,8 +10,16 @@
 # ac9718fb tree to apply after the arch, soc and macOS 27.3 series with no offset.
 #
 # Hooks these patches reference that this board has no driver for yet are defined inertly by
-# scripts/build-board-hooks.py (weak, so a real driver's definition wins).
+# scripts/build-board-hooks.py (strong definitions with no chained-fixup import; a driver that
+# defines one deletes its stub).
+#
+# zzzzz-m2468-sigp-recovered-assert.patch is this board's own (2026-12-31, after the first kernel
+# boot): the bring-up patch's sheng_sigp_recover clears SIGPdisabled for a core that another one
+# signalled, and processor_cpu_reinit's development assertion (SIGPdisabled still set before
+# interrupts come on) then fails for that core - panic at cpu_common.c. The recovery now records
+# the core and the assertion lets a recovered core pass; every other assertion stays.
 zzye-sheng-cpu-idle.patch
 zzyf-sheng-amp.patch
 source-storage-runtime.patch
 zzzz-sheng-ipados27-bringup.patch
+zzzzz-m2468-sigp-recovered-assert.patch

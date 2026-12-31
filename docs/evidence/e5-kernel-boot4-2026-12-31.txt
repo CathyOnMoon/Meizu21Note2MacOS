@@ -1,0 +1,97 @@
+E5 kernel boot 3 and 4 - Meizu 21 Note (m2468), 2026-12-31 (stage 2, flash round 2)
+Firmware: boot_b keeps the boot-3 image (uefi-m2468 b20169d5a34bbc27d9cbd9a77f3c969307530197; not flashed again)
+Payload:  esp.img of CI run 52879445619 (device revision 9d2ff55), 268435456 bytes = the whole rawdump partition,
+          sha256 291d63f850499428c0bdab6eb0e18de0a72093597f36918e8c5c61a86c57cd66; the volume's device tree carries
+          PackedRAMDisk (kernel.macho 142721024 bytes, sha256 of the volume copy 4d3da196... = the seal record)
+Result:   KERNEL MILESTONE - boot 4: DarwinBoot allocates the 6 GiB window, copies the kernel, the tree, the trust
+          cache, the GPU addon and the packed seed, exits boot services and jumps to the kernel; the kernel runs
+          through arm_init, the VM and the scheduler start and brings the secondaries up, where a development
+          assertion of processor_cpu_reinit fails (cpu_signal is SIGPast with SIGPdisabled cleared by the sheng
+          recovery). The kernel has not come further than that. Boot 3 stalled earlier in the firmware's DXE
+          dispatch at DALTLMM.efi - a one-off: the same firmware reached the menu in boot 3 of 2026-12-30 and
+          kernel boots 1, 2 and 4.
+Identity fields (serialno, chipid, socid) are redacted; the raw outputs and the owner's photos stay on the
+owner's machine (the WeChat copies are not readable by the shell).
+
+Precheck (read-only; adb 10:07:30, fastboot 10:07:44)
+  slot before (adb): _a, boot_completed 1; battery level 100
+  adb reboot bootloader issued 10:07:33
+  unlocked: yes
+  current-slot: a
+  partition-size:rawdump 0x10000000 = esp.img 268435456 bytes; partition-type raw
+  slot-successful:a yes, slot-unbootable:a no, slot-retry-count:a 6
+  slot-successful:b no, slot-unbootable:b no, slot-retry-count:b 5
+  partition-size:boot_b 0x6000000; battery-voltage 4378 mV
+
+Steps (each write confirmed by the owner in its own round)
+  1. fastboot flash rawdump esp.img          10:08:57-10:09:05 (unlocked re-checked: yes)
+       Sending 'rawdump' (262144 KB) OKAY [6.041s], Writing 'rawdump' OKAY [0.168s]
+  2. fastboot --set-active=b                 10:09:30   Setting current slot to 'b' OKAY
+     after:    current-slot b, slot b successful no, retry-count 7
+  3. fastboot reboot                         10:10:44    (kernel boot 3)
+     The panel showed one screen of DXE dispatch text and stopped: ... NpaDxe, RpmhDxe, VcsDxe, ClockDxe,
+     ICBDxe, ShmBridgeDxeLA, ScmDxeLA_Kalua, then "Loading driver at 0x000C4880000 EntryPoint=0x000C4881000
+     DALTLMM.efi", InstallProtocolInterface BC62157E-3E33-4FEC-9920-2D3B36D750DF, one more
+     InstallProtocolInterface cut at the bottom edge. No I2C, SPMI, UFSDxe; no exception text; no menu.
+     The owner ended the test: fastboot again at 10:15:43 (4 min 59 s); slot b retry-count 6; battery 4370 mV.
+  4. fastboot reboot                         10:20:52    (kernel boot 4, same images, recorded by the owner)
+     MEIZU logo, UEFI text, the UniXNU menu with the macOS entry, the 5 s countdown, then the kernel's own
+     text and panic screen (below). The owner ended the test: fastboot again at 10:23:20 (2 min 28 s);
+     slot b retry-count 5; slot a untouched (successful yes, retry-count 6); battery 4369 mV.
+  The owner chose to stay in fastboot on slot b for the next round.
+
+What the panel showed (kernel boot 4; the owner's photo, read by eye; (?) marks a word or digit not certain)
+    ...NBOOT: hand-off to the kernel                       (DarwinBoot, the first word cut by the photo)
+
+    kernel    va 0xFFFFFFF007004000   pa 0x8C1004000
+              pa 0x8C5CBB490 (?)                               (second line of the kernel entry, label cut)
+    ...antxy   pa 0x8C59820000 (?)   window 0x180000000 bytes   (label cut)
+    ...atgs    pa 0x8C59820000 (?)   1264x2780   row 5056 bytes   32 bpp
+    video      base 0xB8000000 ...
+    entry words 1400001E 00000000 00000000 00000000 00000280803518
+    CurrentEL 1  SCTLR_EL1 0x30D001800  TCR_EL1 0x20B0803518
+    ID_AA64MMFR0_EL1 0x22200101122  (PARange 2, TGran4 0 [supported], TGran16 1 [supported])
+    ID_AA64PFR0_EL1  0x110110000311112
+
+    Exiting boot services. A green square in the bottom-right corner marks the loader handoff before the kernel branch.
+    SecurityLock::LockType: SOFTWARE_LOCK, Module: 42857F09-13F2-4821-8A23-533D3F714B940, Function: LockCapsul...
+    cpu_common.c:946 Assertion failed: getCpuDatap()->cpu_signal == SIGPdisabled (0x8 == 0x80000000, 8 == 2147483648)
+      at pc 0xfffffff00c39be58, lr 0xfffffff00bcaed04 (saved state; 0xfffffffB11d87b70)
+    x0: 0x8  x1: 0x1  x2: 0xfffffffb11d87e18  x3: 0x29f371700c34c928
+    x4: 0  x5: 0xfffffffb11d87f30  x6: 0xfffffffb...  x7: 0xfffffff1c2d88af0
+    x8: 0xfffffff007ed4a0c  x9: 0  x10: 0x7fffffff  x11: 0x3333333333333334
+    x12: 0  x13: 0x27716e38 (?)  x14: 0  x15: 0x3
+    x16: 0x8  x17: 0x80000000  x18: 0  x19: 0  x20: 0  x21: 0xd507  x22: 0
+    x23: 0  x24: 0  x25: 0  x26: 0  x27: 0  x28: 0  fp: 0xfffffffb11d87ec0  lr: 0xfffffff00bcaed04  sp: 0xfffffffb11d87ec0
+    pc: 0xfffffff00c39be58  cpsr: 0x904003c4  esr: 0  far: 0
+
+    frames ffffffff00c39d998 ffffffff00c39e4f4 ffffffff00cb7854 ffffffff00c39be58 ffffffff00bad55c8 ffffffff00baffaac
+           ffffffff00bcbd5f0
+    pages=0x5dc4d  free=0x5d560
+
+Interpretation
+  - DarwinBoot (firmware b20169d) accepted the payload with PackedRAMDisk: the window (0x180000000 = 6144 MiB) was
+    allocated, the hand-off text was drawn and the kernel was entered at EL1 with the MMU off (CurrentEL 1).
+  - The kernel came up to the secondary bring-up: the panic is on the idle thread of a starting secondary.
+    Symbolication with the sorted symbol table of kernel.macho (base 0xfffffff007004000, nm -n):
+      pc  0xfffffff00c39be58  assert_ml_cpu_signal_is_enabled.cold.1 + 0x14   (x8 = its assert3u description)
+      f4  0xfffffff00bad55c8  processor_cpu_reinit + 0x28       (osfmk/kern/machine.c, after the assert call)
+      f5  0xfffffff00baffaac  processor_start_thread + 0x28     (osfmk/kern/startup.c)
+      f6  0xfffffff00bcbd5f0  Call_continuation + 0x70
+    So: processor_start_thread -> processor_cpu_reinit -> assert_ml_cpu_signal_is_enabled(false) -> assert3u
+    (getCpuDatap()->cpu_signal, ==, SIGPdisabled): the value is 0x8 = SIGPast, SIGPdisabled (0x80000000) is gone.
+  - xnu-12377 clears SIGPdisabled only when the core itself takes its first IPI (cpu_signal_handler_internal), and
+    processor_cpu_reinit checks that it is still set before enabling interrupts. The only code that clears the flag
+    without the handler is sheng_sigp_recover of the device series (zzzz-sheng-ipados27-bringup.patch): another
+    core's cpu_signal_internal finds the target SIGPdisabled, the target already in InitState|StartedState (set by
+    its cpu_machine_init a few instructions earlier), clears the flag and queues the signal (SIGPast). The starting
+    core then reaches Apple's development assertion and finds the flag gone. A race between the bring-up patch and
+    the assertion; functionally harmless (the core takes the pending IPI as soon as interrupts come on), but a
+    development kernel stops there. No other patch of the chain touches cpu_signal.
+  - Fix: patches/xnu-12377/zzzzz-m2468-sigp-recovered-assert.patch (184th of the chain): sheng_sigp_recover
+    records the recovered core in sheng_sigp_recovered_mask and the assertion passes for a recovered core; every
+    other assertion stays. scripts/check-xnu-patches.py: every patch applies.
+  - Boot 3's stall at DALTLMM.efi happened before UFSDxe, PartitionDxe and Fat ran, i.e. before the firmware could
+    read rawdump; the firmware on boot_b is the image that reached the menu in every other boot. Recorded as a
+    one-off of the firmware's early dispatch (the TLMM driver initialises through SCM/ShmBridge calls); watch for
+    a repeat.

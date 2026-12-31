@@ -1,0 +1,33 @@
+diff --git a/osfmk/arm/cpu_common.c b/osfmk/arm/cpu_common.c
+index 8776f16..658c007 100644
+--- a/osfmk/arm/cpu_common.c
++++ b/osfmk/arm/cpu_common.c
+@@ -413,6 +413,10 @@ cpu_immediate_xcall(int cpu_number, broadcastFunc func, void *param)
+  * and UFS root failures under SMP: the I/O thread's wakeup IPI to that core was silently dropped). A core in InitState|StartedState runs and
+  * takes interrupts, so the flag is cleared here and the signal sent. Counted in sheng_sigp_recovered. */
+ volatile uint32_t sheng_sigp_recovered;
++/* m2468 (UniXNU): the cores whose SIGPdisabled was cleared here. processor_cpu_reinit asserts that the flag is still set before it turns
++ * interrupts on (osfmk/kern/machine.c), and a core that another one signalled in the window after its cpu_machine_init - the flag gone,
++ * that IPI pending - fails that check (the first kernel boot of the Meizu 21 Note, 2026-12-31: panic at the cpu_common.c assert). */
++volatile uint64_t sheng_sigp_recovered_mask;
+ bool
+ sheng_sigp_recover(cpu_data_t *target_proc)
+ {
+@@ -420,6 +424,7 @@ sheng_sigp_recover(cpu_data_t *target_proc)
+ 		return false;
+ 	}
+ 	os_atomic_andnot(&target_proc->cpu_signal, SIGPdisabled, acq_rel);
++	os_atomic_or(&sheng_sigp_recovered_mask, 1ULL << (target_proc->cpu_number & 63), relaxed);
+ 	os_atomic_inc(&sheng_sigp_recovered, relaxed);
+ 	return true;
+ }
+@@ -942,7 +947,8 @@ assert_ml_cpu_signal_is_enabled(bool enabled)
+ {
+ 	if (enabled) {
+ 		assert((getCpuDatap()->cpu_signal & SIGPdisabled) == 0);
+-	} else {
++	} else if ((os_atomic_load(&sheng_sigp_recovered_mask, relaxed) & (1ULL << (getCpuDatap()->cpu_number & 63))) == 0) {
++		/* m2468 (UniXNU): SIGPdisabled must still be set unless another core recovered this one (sheng_sigp_recover). */
+ 		assert3u(getCpuDatap()->cpu_signal, ==, SIGPdisabled);
+ 	}
+ }
