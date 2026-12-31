@@ -67,6 +67,7 @@ Xcode 27.3 对 26.6）。以后的内核改动先本地出镜像，CI 留作对�
 | **本地编译** | ✅ 2026-12-31 15:10 | Xcode 27.3（`DEVELOPER_DIR`，不用 sudo）+ venv 3.12 + rust + bison + brew llvm/lld 23.1.8（不放进 PATH：UniXNU 的 `util.tool()` 会到 `/opt/homebrew/opt/llvm/bin` 找，内核因此和 CI 一样用 Xcode 的 clang）。`unixnu build kernel payload`：增量 69 秒；`payload.img` sha256 `9e954d77…`（256 MiB），卷内内核 142,671,872 字节 sha256 `62458003…`（封印记录）；核对同 CI（见上） |
 | 回槽 a | ✅ 五次（第 2、3、4 轮后机主选择先留在槽 b） | 每次都 `--set-active=a` + `reboot`，经机主确认；四次 Flyme 都正常启动（adb `sys.boot_completed=1`、槽 `_a`；第四次 09:16 重启，约 4 分半后 adb 回来，比前几次慢——切槽后的第一次开机）。第 3、4 轮后手机停在 fastboot / 槽 b 等下一轮；第五次 15:33（第 5 轮后，为了用 adb 做阶段 3 的只读采集），26 秒开机完成 |
 | **阶段 3 可行性采集（只读）** | ✅ 2026-12-31 15:34–15:50 | Flyme 下 adb 读 by-name 链接：6 个 LUN 各一张 GPT，`userdata` 是 LUN0 最后一项，启动链全在 LUN1/2/4；/data = f2fs + 元数据加密，内核 5.15.119（没有 f2fs 在线缩小）；TWRP 镜像离线拆包：m2468 专用、带 sgdisk、adb 即 root、不含内核。`docs/evidence/e6-stage3-layout-2026-12-31.txt` |
+| **根卷镜像（阶段 3）** | ✅ 本地构建 2026-12-31 15:48–15:59 | `unixnu build userdata`（IPSW 三个组件经 Apple CDN 下载约 13.3 GB，25 MB/s；`.dmg.aea` 用 `ipsw fw aea --key` + 系统 `/usr/bin/aea` 解密；`hdiutil` 只读挂载后逐字节拷贝）：`UniXNU/out/m2468/…/userdata/userdata-root.img` 17,466,130,432 字节（16.27 GiB），sha256 `221d18c7…`；窗口 OS 14,493,417,472 字节 @1 MiB、SystemOS 2,917,138,432 字节 @0x35ff00000、App 54,525,952 字节 @0x40dd00000；`userdata-root.json` 记录各窗口哈希。还没刷，分区还不存在；几何用的是临时值（64 GiB / 4096 字节块） |
 
 ## 真机实测的 ABL 行为（21 Note，本机）
 
@@ -136,7 +137,7 @@ Xcode 27.3 对 26.6）。以后的内核改动先本地出镜像，CI 留作对�
 | 步骤 | 谁做 | 内容 |
 |---|---|---|
 | 阶段 3：拿到 root 读 GPT | 你 + 代理 | 你下载 Flyme 官方完整包放桌面 → 我提取原厂 boot.img → 逐条确认：`boot_b` 临时放原厂 boot.img、`recovery_b` 放 TWRP、槽 b 进 recovery → root adb 读六张 GPT（两份头）备份到 Mac、`blockdev --getss`、LBA 顺序 |
-| 阶段 3：不动手机先做的 | 代理 | GPT 拆分脚本（复用 UniXNU `gpt.py`，离线算新表，TWRP 只写回读）；根卷镜像（IPSW 的 OS / SystemOS / App 组件，约 14 GB）；内核侧（ShengUfs + 分区名补丁 + root policies / boot manifest / RamBlock） |
+| 阶段 3：不动手机先做的 | 代理 | ✅ GPT 拆分工具（`scripts/gpt-dump.py` / `gpt-split.py` / `gpt-write.sh`，合成盘测试通过，`69926d3`）；✅ 根卷镜像（`userdata-root.img` 17,466,130,432 字节 = 16.27 GiB，见「已完成」）；⏳ 内核侧：ShengUfs 组件（含分区名 `userdata` → `unixnu` 的改动）、`VerifiedRoot` / root policies、`CONFIG_XNU_SOURCE_STORAGE`、`XNU_OWNER_BOOT_MANIFEST`、`XNU_OWNER_DATA_MOUNT`、`XNU_NATIVE_RAM_BLOCK` 等选项、内核参数 `native-source-storage=1 native-ufs-root=1`
 | 阶段 3：内核侧 + 根卷镜像 | 代理 | 作为一个单元：ShengUfs 与 source storage、root policies、boot manifest、RamBlock、数据卷挂载（`UniXNU-sheng` 的 defconfig 选项），本地编译；根卷镜像（OS 11.4 GB + SystemOS 2.3 GB 下载，`build-userdata-root-image.py`）。之后每次 GPT / userdata 写入单独一轮确认并写明变砖风险 |
 | 内核小改（可选） | 代理 | 让「找不到根卷」也自动回 fastboot：在 `IOSetRecoveryBoot` 的 MEDIA_MISSING 路径里接 `autoreset`（本地编译 1–2 分钟）；与第一份存储构建一起决定 |
 | 回槽 a | 你 + 代理 | 想用 Flyme 时：逐条确认 `fastboot --set-active=a` → `fastboot reboot`（槽 b retry-count 归零固件也会自动回槽 a，不会变砖） |
@@ -232,4 +233,7 @@ Xcode 27.3 对 26.6）。以后的内核改动先本地出镜像，CI 留作对�
   内核 5.15.119 没有 f2fs 在线缩小，官方工具的无损路线走不通 → 改 GPT + Flyme 恢复出厂；机主下载的 TWRP 离线拆包：m2468 专用、带 sgdisk、
   adb 即 root，但不含内核（要用当前槽 boot 里的内核）→ 在槽 b 跑需要原厂 boot.img，要 Flyme 官方完整包。机主：9008 线和包都没有，暂不准备。
   证据 `docs/evidence/e6-stage3-layout-2026-12-31.txt`。
-  **下一步：等机主的 Flyme 完整包；同时做 GPT 拆分脚本、根卷镜像下载、内核侧。**
+  15:48–15:59 本地构建根卷镜像：OS / SystemOS / App 三个 `.dmg.aea` 组件下载 13.3 GB（Apple CDN 直连 25 MB/s），解密、挂载、拷贝成
+  `userdata-root.img`（16.27 GiB）。`ipsw` 工具 brew 装不上（CLT 检查），改从 GitHub release 直接取二进制放 `~/Projects/m2468/tools/ipsw/`。
+  GPT 拆分工具写好并用合成盘测过（`69926d3`）。
+  **下一步：等机主的 Flyme 完整包 → 槽 b 起 TWRP 读 GPT；内核侧。**
