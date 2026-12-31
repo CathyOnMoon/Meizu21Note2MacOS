@@ -1,18 +1,15 @@
-E5 kernel boot 6 - Meizu 21 Note (m2468), 2026-12-31 (stage 2, flash round 4; the kernel shows nothing this time)
+E5 kernel boot 6 - Meizu 21 Note (m2468), 2026-12-31 (stage 2, flash round 4; the state of boot 5, -v is inert)
 Firmware: boot_b keeps the boot-3 image (uefi-m2468 b20169d5a34bbc27d9cbd9a77f3c969307530197; not flashed since)
 Payload:  esp.img of CI run 52899831032 (device revision 158a2bb), 268435456 bytes = the whole rawdump partition,
           sha256 dc762707c1f392c70b0ab01f6b2e05bc6384b0bcd9ba335c432ed308a3384482; the volume's kernel.macho
           (142721024 bytes, sha256 3c4858cd... = the seal record) is the same source as the one of boot 5; the only
           change is -v first in the kernel arguments (args = "-v debug=0x14e autoreset=180 aks=1 ...").
-Result:   The panel stayed on the loader's last screen: the hand-off text (kernel va 0xFFFFFFF007004000
-          pa 0x8C1004000, entry pa 0x8C5CBB490, args pa 0x8C9820000, window 0x180000000, video base 0xB8000000
-          1264x2780 row 5056 bytes 32 bpp, entry words, CurrentEL 1, SCTLR_EL1 0x30D00180D, TCR_EL1 0x20B0803518),
-          "Exiting boot services", SecurityLock LockCapsuleInterface, "Capsule Interface Locked!!", MU CHANGE
-          161994, "DBI dump table info not found, Status = (0x0)", "App Log Flush : 0 ms" - and nothing after it:
-          no cleared screen, no Apple logo, no progress bar (boot 5 drew them), no kernel text, no panic. The kernel
-          did not get as far as its console in this boot, or did not run at all; the owner cannot say whether the
-          three marker squares (green, blue, magenta) were in the bottom-right corner (the photograph cuts that
-          corner).
+Result:   The kernel reached the same state as in boot 5: the boot progress bar at the bottom and the three entry-probe
+          markers in the bottom-right corner (the owner confirmed both afterwards; the photograph shows only the upper part of
+          the panel, where the loader's hand-off text was still visible). No kernel text: -v, the only change, is not an
+          argument of this kernel (XNU does not parse it); UniXNU's switch for console text on the boot framebuffer is
+          vc-text=1. The loader text staying visible while the bar runs differs from boot 5 (black screen, Apple logo) and is
+          not explained; one partial photograph is not enough to say whether the screen was cleared and redrawn.
 Identity fields (serialno, chipid, socid) are redacted; the raw outputs and the owner's photograph stay on the
 owner's machine.
 
@@ -28,11 +25,12 @@ Steps (each write confirmed by the owner in its own round)
        (The artifact had been ready since 12:28; its download took until 13:32 because the Actions blob
        storage answered the first attempts with TLS handshake timeouts and the fetch script retried.)
   2. fastboot reboot                         13:54:32    (kernel boot 6; slot b already active, so no --set-active)
-     MEIZU logo, UEFI text, the UniXNU menu with the countdown, the loader's hand-off text, then nothing more.
-     Recorded by the owner; one photograph.
-     The owner ended the test: fastboot again at 13:59:52 (5 min 20 s after the reboot); slot b retry-count 2
-     (it was 4 before the boot: the ABL counted two boots, so the phone probably restarted once more on the
-     owner's way to fastboot); slot a untouched (successful yes, retry-count 6); battery 4361 mV.
+     MEIZU logo, UEFI text, the UniXNU menu with the countdown, the loader's hand-off text, then the progress bar at the
+     bottom and the three markers in the bottom-right corner - as in boot 5. Recorded by the owner; one photograph of the
+     upper part of the panel.
+     The owner restarted the phone once on the way out of the test, so the ABL counted two boots: fastboot again at
+     13:59:52 (5 min 20 s after the first reboot); slot b retry-count 2; slot a untouched (successful yes, retry-count 6);
+     battery 4361 mV.
 
 Interpretation
   - -v is not an argument of this kernel. The xnu-12377.121.6 sources under osfmk, bsd, iokit and pexpert contain
@@ -43,13 +41,10 @@ Interpretation
     console on the boot framebuffer and mirror every console character to the serial console. Its comment:
     "DarwinBoot reports a graphics console, so without it the kernel only draws the boot progress bar" - the
     picture of boot 5. The next build carries vc-text=1 instead of -v.
-  - Boot 6 itself is not explained by the argument. -v is inert, so the kernel of boot 6 should have drawn the
-    logo and the bar exactly as in boot 5; it drew nothing, not even the screen clearing of the graphics console,
-    which PE_create_console() does early in arm_init(). The kernel therefore stopped (or never started) before
-    its console in this boot: no panic text and no autoreset (the phone was not reset within 180 s), so a
-    silent stop, not a panic. The firmware's own DXE stall of kernel boot 3 (DALTLMM.efi) is the precedent of
-    an intermittent early stop on this phone; the stage markers of the entry probe (green = loader hand-off,
-    blue = kernel entry, magenta = before the MMU comes on) would tell how far the kernel got, and the owner's
-    photograph does not show that corner.
+  - Boot 6 itself is the state of boot 5: progress bar and all three markers (green = loader hand-off, blue = kernel entry,
+    magenta = before the MMU comes on), i.e. the kernel ran past its early assembly stage and its console, started IOKit and
+    waits for a root device; -v being inert, that is exactly what was to be expected. My first reading of the partial photograph
+    ("the kernel stopped before its console") was wrong and is withdrawn; the owner's description of the whole panel corrected it.
+    The ABL counted two boots (retry-count 4 -> 2) because the phone was restarted once more on the way to fastboot.
   - Next: vc-text=1 (so that the console text exists from the kernel's console init on), the stage markers
     photographed in every boot, and --set-active=b before the round (slot b retry-count 2).

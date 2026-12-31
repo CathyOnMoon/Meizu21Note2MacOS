@@ -7,7 +7,7 @@
 `SIGPdisabled` 断言之间的竞态；板级补丁 `zzzzz-m2468-sigp-recovered-assert.patch`，链上第 184 个）；第 3 轮（11:42，内核启动 5，CI run
 52892694158）**内核越过断言、起 IOKit、画出 macOS 开机画面（白苹果 + 进度条），进度条停在约 1/3 等根设备**——这份构建没有 Data 种子的
 消费者（RamBlock / 数据卷挂载），属预期。下一步：阶段 3 存储（把 Data 种子接成根卷）+ 内核参数加 `-v`，重编后第 4 轮刷 `rawdump`。**
-第 4 轮（13:54，内核启动 6，带 `-v`）内核**什么都没画**：屏幕停在加载器的文字上（第 3 轮画了苹果标志）——`-v` 对这个内核无效（XNU 不解析它，UniXNU 的开关是 `vc-text=1`），且这次内核在控制台之前就停了，像一次偶发。下一步：`vc-text=1` 重编（第 15 次执行）→ 先 `--set-active=b` 复位 retry-count（剩 2）→ 第 5 轮。**
+第 4 轮（13:54，内核启动 6，带 `-v`）和第 3 轮一样停在进度条等根设备，**没有文字**——`-v` 对这个内核无效（XNU 不解析它，UniXNU 的开关是 `vc-text=1`）；我起初根据一张只拍了上半屏的照片误判为「内核没跑起来」，机主描述整屏（有进度条和三个标记）后已更正。下一步：`vc-text=1` 重编（第 15 次执行）→ 先 `--set-active=b` 复位 retry-count（剩 2）→ 第 5 轮。**
 **引导程序已由机主解锁**（2026-12-30，第三方途径），每次写之前都复核 `fastboot getvar unlocked` = `yes`。Flyme 在槽 a。
 第 4 轮后手机仍在 fastboot / 槽 b（retry-count 2）。仓库 secret `UNIXNU_UNIQUE_CHIP_ID` 已设（本机 chipid 的 SHA-256 前 8 位，数值不在任何文件里）。
 本地编译环境正在搭（brew 工具、rust、源码、Data 种子缓存都已就位，缺 Xcode 27.3）；刷进手机的镜像目前只来自 CI。
@@ -57,7 +57,7 @@
 | **内核启动 3 / 4**（第 2 轮，10:10 / 10:20） | ✅ **内核跑起来了**（启动 4） | 启动 3 停在固件 DXE 调度的 `DALTLMM.efi` 之后（偶发：同一份 `boot_b` 其它 4 次都到了菜单，且这时还没读 `rawdump`）；启动 4：菜单 → 倒计时 → `NBOOT: hand-off to the kernel` → `Exiting boot services` → 内核自己的文字和恐慌屏：`cpu_common.c:946 Assertion failed: getCpuDatap()->cpu_signal == SIGPdisabled (0x8 == 0x80000000)`。符号化：`processor_start_thread → processor_cpu_reinit → assert_ml_cpu_signal_is_enabled(false)`，即次核上线时。`docs/evidence/e5-kernel-boot4-2026-12-31.txt` |
 | **阶段 2 镜像（第 3 轮用）** | `esp.img` 268,435,456 字节（= `rawdump` 的 256 MiB），run 52892694158 | sha256 `a8482402…`；`kernel.macho` 142,721,024 字节 sha256 `3418c9bf…`（卷内副本 `4639256f…` = 封印记录）；`boot.img` 1,232,896 字节 sha256 `8f8f98c5…`（108 个模块，与启动 3 的镜像同一份清单；不刷）。与第 2 轮镜像唯一的源码差别是板级补丁 184：`nm` 里 `_sheng_sigp_recovered_mask` 在 `0xfffffff00c93ca08`，`_assert_ml_cpu_signal_is_enabled` 由 `0xbcaecb0` 移到 `0xbcaecec`，文件大小不变。设备树（`PackedRAMDisk` / `TrustCache` / `GpuAddon`，窗口 6144 MiB）、Data 种子（`8584cd3a…`）、内核参数都与第 2 轮相同；`check-adt.py` 重放 157.0 MiB。本地副本 `~/Projects/m2468/images/kernel-run-52892694158/` |
 | **阶段 2 刷写（第 3 轮）+ 内核启动 5**（11:41–11:49） | ✅ **内核画出 macOS 开机画面，停在约 1/3 等根设备** | 逐条确认：`fastboot flash rawdump esp.img`（Sending 6.054 s / Writing 0.165 s OKAY）→ `fastboot reboot`（槽 b 已是当前槽，不需要 `--set-active`）。启动 5：菜单 → 倒计时 → 加载器交接文字（`kernel va 0xFFFFFFF007004000 pa 0x8C1004000`、`entry pa 0x8C5CBB490`、`args pa 0x8C9820000`、窗口 `0x180000000`）→ 黑底白苹果 + 进度条，停在约 1/3，没有文字、没有 panic、没有 autoreset。板级补丁生效：`cpu_common.c:946` 的断言没再出现。机主长按电源关机、音量下 + 电源回 fastboot（11:49:26；槽 b retry-count 5 → 4，槽 a 不变）。`docs/evidence/e5-kernel-boot5-2026-12-31.txt` |
-| **阶段 2 刷写（第 4 轮）+ 内核启动 6**（13:53–13:59） | ⚠️ **内核没有输出** | 逐条确认：`fastboot flash rawdump esp.img`（Sending 6.05 s / Writing 0.16 s OKAY）→ `fastboot reboot`（13:54:32）。屏幕停在加载器交接文字上（和前几次相同），之后**什么都没有**：没清屏、没苹果标志、没文字、没 panic、5 分钟内没有 autoreset。`-v` 对本内核无效（XNU 不解析；真正的开关是 UniXNU macOS 配置补丁的 `vc-text=1`），所以这不是参数造成的，而是内核在控制台之前就停了（偶发？）。机主 13:59:52 回 fastboot；槽 b retry-count 4 → 2（一次测试减了 2）。`docs/evidence/e5-kernel-boot6-2026-12-31.txt` |
+| **阶段 2 刷写（第 4 轮）+ 内核启动 6**（13:53–13:59） | ✅ 与启动 5 相同（进度条等根设备），无文字 | 逐条确认：`fastboot flash rawdump esp.img`（Sending 6.05 s / Writing 0.16 s OKAY）→ `fastboot reboot`（13:54:32）。机主确认：下方有进度条、右下角有三个标记方块（和启动 5 一样），只是**没有文字**；照片只拍了上半屏（加载器交接文字还在）。`-v` 对本内核无效（XNU 不解析；真正的开关是 UniXNU macOS 配置补丁的 `vc-text=1`）。中途手机重启过一次，机主 13:59:52 回 fastboot；槽 b retry-count 4 → 2。`docs/evidence/e5-kernel-boot6-2026-12-31.txt` |
 | 回槽 a | ✅ 四次（第 2、3、4 轮后机主选择先留在槽 b） | 每次都 `--set-active=a` + `reboot`，经机主确认；四次 Flyme 都正常启动（adb `sys.boot_completed=1`、槽 `_a`；第四次 09:16 重启，约 4 分半后 adb 回来，比前几次慢——切槽后的第一次开机）。第 3、4 轮后手机停在 fastboot / 槽 b，等下一轮 |
 | 文档 | README / AGENTS / HARDWARE / PITFALLS / FLASHING / RISK / 本页 | — |
 
@@ -204,5 +204,5 @@
   `package.sh --dry-run` 通过；Xcode 须为 27.3（macOS 27.3.1 不接受 26.6）。
   **下一步：阶段 3 存储（Data 种子接成根卷）+ `-v` → 重编 → 第 4 轮刷 `rawdump`。**
 - **2026-12-31** 12:14 推送 `158a2bb`（`-v`、存储调研、路线 A 记录）；第 14 次执行（run 52899831032）13 分 39 秒通过；产物下载因 Actions 存储 TLS 握手反复超时拖到 13:32，核对全部通过。
-  **第 4 轮刷写**（逐条确认：flash rawdump 13:53:48 → reboot 13:54:32）→ **内核启动 6：屏幕停在加载器文字上，什么都没画**。查源码：`-v` 不是 XNU 的参数（osfmk/bsd/iokit/pexpert 都不解析，DarwinBoot 永远报图形控制台），真正的开关是 macOS 配置补丁的 `vc-text=1`；但参数无效只解释「没有文字」，不解释「没有清屏和苹果标志」——这次内核在控制台之前就停了，疑为偶发。13:59:52 回 fastboot，槽 b retry-count 4 → 2。证据 `docs/evidence/e5-kernel-boot6-2026-12-31.txt`。`RISK.md` 第 1 条改写：机主选路线 A（划 userdata），可行性调研：21 Note 有 TWRP、EDL 9008 救砖需工程线 + 专用包。
+  **第 4 轮刷写**（逐条确认：flash rawdump 13:53:48 → reboot 13:54:32）→ **内核启动 6：和启动 5 一样停在进度条，没有文字**（我起初根据只拍了上半屏的照片误判为内核没跑起来，机主描述整屏后更正）。查源码：`-v` 不是 XNU 的参数（osfmk/bsd/iokit/pexpert 都不解析，DarwinBoot 永远报图形控制台），真正的开关是 macOS 配置补丁的 `vc-text=1`。中途重启过一次，13:59:52 回 fastboot，槽 b retry-count 4 → 2。证据 `docs/evidence/e5-kernel-boot6-2026-12-31.txt`。`RISK.md` 第 1 条改写：机主选路线 A（划 userdata），可行性调研：21 Note 有 TWRP、EDL 9008 救砖需工程线 + 专用包。
   **下一步：`vc-text=1` 重编 → `--set-active=b` → 第 5 轮。**
