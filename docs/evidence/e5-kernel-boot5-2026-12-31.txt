@@ -1,0 +1,77 @@
+E5 kernel boot 5 - Meizu 21 Note (m2468), 2026-12-31 (stage 2, flash round 3; the kernel reaches the boot UI)
+Firmware: boot_b keeps the boot-3 image (uefi-m2468 b20169d5a34bbc27d9cbd9a77f3c969307530197; not flashed since)
+Payload:  esp.img of CI run 52892694158 (device revision b8120dd), 268435456 bytes = the whole rawdump partition,
+          sha256 a84824024a2ca7742f8d26b0dc4ca107c6aafda9396fa0160b520aea0dbfb585; the volume's kernel.macho
+          (142721024 bytes, sha256 4639256f... = the seal record) carries the board patch 184
+          (sheng_sigp_recovered_mask); the Data seed is the one of runs 52801980351 and 52879445619 (8584cd3a...)
+Result:   MILESTONE - the assertion fix works: the kernel brings the secondary cores up without the
+          cpu_common.c:946 panic, starts IOKit and draws the macOS boot screen (white Apple logo on black, a
+          progress bar below, three small squares in the bottom-right corner). The bar stops at about one
+          third and stays there; no text, no panic, no autoreset (the kernel is waiting, not crashed).
+          This build has no consumer for the Data seed (no RamBlock, no data-volume mount), so the kernel
+          has no root device to mount: the next stage is storage.
+Identity fields (serialno, chipid, socid) are redacted; the raw outputs and the owner's photos stay on the
+owner's machine.
+
+Precheck (read-only; fastboot 11:39:37, the phone had stayed in fastboot on slot b since 10:23:20)
+  unlocked: yes; current-slot: b; partition-size:rawdump 0x10000000 = esp.img 268435456 bytes; partition-type raw
+  slot-successful:a yes, slot-unbootable:a no, slot-retry-count:a 6
+  slot-successful:b no, slot-unbootable:b no, slot-retry-count:b 5
+  battery-voltage 4362 mV
+
+Steps (each write confirmed by the owner in its own round)
+  1. fastboot flash rawdump esp.img          11:41:54-11:42:02 (unlocked re-checked: yes, slot b re-checked)
+       Sending 'rawdump' (262144 KB) OKAY [6.054s], Writing 'rawdump' OKAY [0.165s]; total time 6.251s
+       (the two "Fetching super ... FAILED (remote: 'unknown command')" lines before it are the ABL's
+       usual answer to fastboot's super-partition query, as in rounds 1 and 2)
+  2. fastboot reboot                         11:42:44    (kernel boot 5; slot b already active, so no --set-active)
+     MEIZU logo, UEFI text, the UniXNU menu with the 5 s countdown, the loader's hand-off text, then the
+     Apple logo with the progress bar. Recorded by the owner; two photographs.
+     The owner ended the test: fastboot again at 11:49:26 (6 min 42 s after the reboot; long-press on the
+     power key, then volume-down + power); slot b retry-count 4; slot a untouched (successful yes,
+     retry-count 6); battery 4368 mV.
+
+What the panel showed (the owner's photograph, read by eye; (?) marks a word not certain)
+    ...NBOOT: hand-off to the kernel                       (DarwinBoot, the first word cut by the photo)
+    kernel    va 0xFFFFFFF007004000   pa 0x8C1004000
+    entry     pa 0x8C5CBB490
+    args      pa 0x8C9820000   window 0x180000000 bytes
+    video     base 0xB8000000   1264x2780   row 5056 bytes   32 bpp
+    entry words 1400001E 00000000 00000000 00000000 00000280803518
+    CurrentEL 1  SCTLR_EL1 0x30D00180D   TCR_EL1 0x20B0803518
+    ID_AA64MMFR0_EL1 0x22200101122  (PARange 2, TGran4 0 [supported], TGran16 1 [supported])
+    ID_AA64PFR0_EL1  0x110110000311112
+    Exiting boot services. A green square in the bottom-right corner marks the loader handoff before
+    the kernel branch.
+    SecurityLock::LockType: SOFTWARE_LOCK, Module: 42857F0A-13F2-4821-8A23-533D3F714B940(?), Function:
+    LockCapsuleInterface, Output: Lock Capsule Interface
+    Capsule Interface Locked!!
+    MU CHANGE 161994
+    DBI dump table info not found, Status = (0x0)
+    App Log Flush : 0 ms
+
+    Then, after the menu and the countdown, the panel turned black and showed the white Apple logo in
+    the upper half with a thin progress bar below it, filled to about one third; three small squares
+    (green, blue, magenta) in the bottom-right corner. The state did not change for minutes.
+
+Interpretation
+  - Same hand-off as in kernel boot 4: the loader allocated the 6 GiB window, drew its text and entered the
+    kernel at EL1 with the MMU off. The loader's last lines (SecurityLock, MU CHANGE, DBI, App Log Flush)
+    are firmware messages of the exit from boot services, not kernel text.
+  - The kernel came through arm_init, the scheduler start and the secondary bring-up (where boot 4
+    panicked), started IOKit and ran far enough to draw the boot screen on the loader's framebuffer
+    (1264x2780, row 5056 bytes, 32 bpp): the Apple logo and the progress bar are the kernel's own boot UI,
+    drawn through the video console. The assertion patch of 2026-12-31 (sheng_sigp_recovered_mask) is in the
+    kernel of this image (nm: 0xfffffff00c93ca08) and the cpu_common.c:946 assertion did not fire.
+  - A bar that stops at about one third and stays is the picture of a kernel that has started its drivers
+    and is waiting for a root device. Nothing in this build provides one: the board selects no block
+    component (no RamBlock) and the defconfig has neither CONFIG_XNU_NATIVE_RAM_BLOCK nor
+    CONFIG_XNU_OWNER_DATA_MOUNT, so the packed Data seed on the volume (PackedRAMDisk in the tree) is
+    copied into the window by the loader and never read. The kernel is idle, not crashed: there is no panic
+    and therefore no autoreset after 180 s.
+  - The boot arguments carry debug=0x14e but not -v, so the kernel's messages do not go to the panel in
+    this state; where exactly it waits ("still waiting for root device" or a later point) will be read from
+    the next build with -v.
+  - Next: stage 3, storage - give the Data seed its consumer (the RamBlock component, the data-volume
+    mount and the seed's data volume UUID in the defconfig, as the sheng reference does), add -v to the
+    kernel arguments, rebuild and flash rawdump again.

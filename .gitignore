@@ -5,3 +5,5 @@ __pycache__/
 *.pyc
 .DS_Store
 /evidence/
+# Resolved git sources written by "unixnu fetch" for a local build; CI resolves its own.
+/unixnu.lock
