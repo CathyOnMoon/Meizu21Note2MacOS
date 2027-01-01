@@ -22,12 +22,17 @@ UNIXNU = SCRIPTS.parents[1] / 'UniXNU'
 OS = 'macos-27.3-26C5035r'
 PROFILE = UNIXNU / 'profiles' / 'os' / OS / 'profile.toml'
 BUILD = UNIXNU / 'out' / 'm2468' / OS / 'm2468_macos' / 'userdata'
+# Committed owner policies (scripts/policies/<OS>/<window>/manifest.header.bin): the 544-byte
+# signed headers the kernel boot image carries. Header bytes 88..120 are the SHA-256 of the
+# concatenated per-4096-byte-block hashes, i.e. of the "<window>.vroot" object of the image.
+POLICIES = SCRIPTS / 'policies' / OS
 WINDOWS = ('OS', 'SystemOS', 'App')
 MIB, GIB = 1 << 20, 1 << 30
 CHUNK = MIB
 HEADER = struct.Struct('<8sIIQ')
 ENTRY = struct.Struct('<32sQQII32s40s')
 MANIFEST = 4096
+POLICY_HEADER = 544
 
 # UniXNU/scripts/seed-data-grow.py:34,59-65; drivers/RamBlock/PersistOverlay.h:46-47.
 # One header block and one bit for each 4 KiB page of the LOGICAL Data disk (board.toml).
@@ -70,6 +75,25 @@ def profile_pins(profile):
     return {name: root[name.lower() + '_image_sha256'] for name in WINDOWS}
 
 
+def policy_tables():
+    """SHA-256 of each window's block table as committed in the signed policy header.
+
+    UniXNU/kits/VerifiedRoot/tools/manifest.py: header bytes 56..88 are the image SHA-256, 88..120
+    the SHA-256 of hashes.bin (32 bytes per 4096-byte block). The header is a fixed, committed
+    input: the image's ".vroot" objects are checked against it, never the other way round.
+    """
+    tables = {}
+    for name in WINDOWS:
+        with regular(POLICIES / name / 'manifest.header.bin') as (stream, length):
+            header = stream.read(POLICY_HEADER)
+        # manifest.py envelope: 8s magic, 4I (version, 160, 4096, flags), 2Q (image_bytes, block_count),
+        # image SHA-256 at 56..88, table SHA-256 at 88..120; the file is 160 header + 384 signature.
+        require(len(header) == POLICY_HEADER and header[:8] == b'VROOT01\x00' and
+                struct.unpack_from('<4I', header, 8) == (1, 160, BLOCK, 0), f'{name}: bad policy header')
+        tables[name] = (header[88:120].hex(), struct.unpack_from('<Q', header, 32)[0])
+    return tables
+
+
 def unique_fields(pairs):
     result = dict(pairs)
     require(len(result) == len(pairs), 'duplicate JSON field')
@@ -87,21 +111,35 @@ class Content(NamedTuple):
     manifest_hash: str
     inner_hash: str
     windows: list[dict]
+    objects: list[dict]
 
 
-def verify(stream, file_bytes, report_bytes, pins):
-    """One bounded, sequential pass. The report is not a source of paths, targets or trusted hashes."""
+def verify(stream, file_bytes, report_bytes, pins, tables, require_tables=False):
+    """One bounded, sequential pass. The report is not a source of paths, targets or trusted hashes.
+
+    v1: three windows only (the 2026-12-31 image). v2 (UniXNU userdata.py with --object): the three
+    windows plus exactly one "<window>.vroot" object per window, each the block table whose SHA-256
+    the committed signed policy header names (NativeUfs reads it at start; vr_open checks the table
+    against the header's table_hash before any block of the window is trusted).
+    """
     report = json.loads(report_bytes.decode('utf-8'), object_pairs_hook=unique_fields, parse_constant=invalid_constant)
-    require(isinstance(report, dict) and report.get('objects') == [] and report.get('hardware_tested') is False and
-            report.get('source') in ('local', 'remote'), 'expected the v1 build report without objects or hardware claims')
+    require(isinstance(report, dict) and report.get('hardware_tested') is False and
+            report.get('source') in ('local', 'remote'), 'expected the build report without hardware claims')
     rows = report.get('windows')
     require(isinstance(rows, list) and len(rows) == len(WINDOWS), 'expected three report windows')
+    objects_rows = report.get('objects')
+    require(isinstance(objects_rows, list) and len(objects_rows) in (0, len(WINDOWS)),
+            'expected no objects or one .vroot object per window')
+    has_objects = bool(objects_rows)
+    if not has_objects and require_tables:
+        raise Invalid('image without the .vroot block tables the storage wiring needs')
 
-    # UniXNU/scripts/unixnu/userdata.py:113-117,168-181. The two manifest hashes cover different bytes.
+    # UniXNU/scripts/unixnu/userdata.py:168-181. The two manifest hashes cover different bytes.
     header = stream.read(MANIFEST)
     require(len(header) == MANIFEST, 'short manifest')
     magic, version, count, total = HEADER.unpack_from(header)
-    require((magic, version, count) == (b'SHNGROOT', 1, len(WINDOWS)), 'expected raw SHNGROOT v1 with three windows')
+    require((magic, version, count) == (b'SHNGROOT', 2 if has_objects else 1, len(WINDOWS) + len(objects_rows)),
+            'expected raw SHNGROOT with three windows and its objects')
     require(type(report.get('image_bytes')) is int and total == file_bytes == report['image_bytes'],
             'manifest, file and report lengths disagree')
     limit = report.get('userdata_bytes')
@@ -111,11 +149,15 @@ def verify(stream, file_bytes, report_bytes, pins):
     outer = whole.hexdigest()
     require(report.get('manifest_sha256') == outer, 'report manifest SHA-256 mismatch')
     require(not any(header[HEADER.size + count * ENTRY.size:4064]), 'nonzero unused manifest bytes')
+    # userdata.py's report line names the Android userdata partition. This board flashes unixnu.
+    require(report.get('flash_command') == f'fastboot flash userdata {BUILD / "userdata-root.img"}',
+            'unexpected flash_command field')
+    entries = [ENTRY.unpack_from(header, HEADER.size + i * ENTRY.size) for i in range(count)]
 
     windows = []
     cursor = MIB
     for i, name in enumerate(WINDOWS):
-        raw, offset, size, block, flags, digest, reserved = ENTRY.unpack_from(header, HEADER.size + i * ENTRY.size)
+        raw, offset, size, block, flags, digest, reserved = entries[i]
         require(raw == name.encode().ljust(32, b'\0') and not any(reserved), f'{name}: name, order or reserved bytes')
         require(block == 512 and flags == 1, f'{name}: expected read-only 512-byte blocks')
         require(offset == cursor and 0 < size <= total - offset and size % block == 0, f'{name}: invalid window extent')
@@ -125,10 +167,29 @@ def verify(stream, file_bytes, report_bytes, pins):
                 f'{name}: report window mismatch')
         require(row['sha256'] == pins[name], f'{name}: macOS profile SHA-256 mismatch')
         windows.append(row)
+
+    objects = []
+    for j, name in enumerate(WINDOWS if has_objects else ()):
+        raw, offset, size, block, flags, digest, reserved = entries[len(WINDOWS) + j]
+        label = f'{name}.vroot'
+        require(raw == label.encode().ljust(32, b'\0') and not any(reserved), f'{label}: name, order or reserved bytes')
+        require(block == BLOCK and flags == 3, f'{label}: expected 4096-byte data object blocks')
+        require(offset == cursor and 0 < size <= total - offset and size % 32 == 0, f'{label}: invalid object extent')
+        cursor += (size + MIB - 1) // MIB * MIB
+        row = dict(name=label, offset=offset, size=size, sha256=digest.hex())
+        require(row == objects_rows[j] and type(objects_rows[j]['offset']) is int and
+                type(objects_rows[j]['size']) is int, f'{label}: report object mismatch')
+        if tables is not None:
+            table_sha, blocks = tables[name]
+            # The table must be the one the signed header commits to, and describe this window.
+            require(row['sha256'] == table_sha, f'{label}: differs from the signed policy table hash')
+            require(size == 32 * blocks and blocks * BLOCK == windows[j]['size'],
+                    f'{label}: block count does not match the {name} window')
+        objects.append(row)
     require(cursor == total, 'noncanonical end of image')
 
-    def consume(length, window=None):
-        part = hashlib.sha256() if window else None
+    def consume(length, entry=None):
+        part = hashlib.sha256() if entry else None
         while length:
             want = min(CHUNK, length)
             chunk = stream.read(want)
@@ -140,24 +201,26 @@ def verify(stream, file_bytes, report_bytes, pins):
                 part.update(chunk)
             length -= want
         if part is not None:
-            require(part.hexdigest() == window['sha256'], f"{window['name']}: raw window SHA-256 mismatch")
+            kind = 'data object' if entry['name'].endswith('.vroot') else 'raw window'
+            require(part.hexdigest() == entry['sha256'], f"{entry['name']}: {kind} SHA-256 mismatch")
 
     position = MANIFEST
-    for window in windows:
-        consume(window['offset'] - position)
-        consume(window['size'], window)
-        position = window['offset'] + window['size']
+    for entry in windows + objects:
+        consume(entry['offset'] - position)
+        consume(entry['size'], entry)
+        position = entry['offset'] + entry['size']
     consume(total - position)
     require(not stream.read(1), 'trailing image data')
     require(whole.hexdigest() == report.get('image_sha256'), 'whole-image SHA-256 mismatch')
-    return Content(total, limit, whole.hexdigest(), outer, header[4064:].hex(), windows)
+    return Content(total, limit, whole.hexdigest(), outer, header[4064:].hex(), windows, objects)
 
 
 def check_files():
     with (regular(PROFILE) as (profile, _), regular(BUILD / 'userdata-root.json') as (report, length),
           regular(BUILD / 'userdata-root.img') as (image, size)):
         require(0 < length <= 64 * 1024, 'invalid report length')
-        return verify(image, size, report.read(length), profile_pins(tomllib.load(profile)))
+        # The storage wiring reads "<window>.vroot" from the image: an image without the tables is refused.
+        return verify(image, size, report.read(length), profile_pins(tomllib.load(profile)), policy_tables(), True)
 
 
 def margins(capacity, image):
@@ -215,7 +278,7 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     parser.add_argument('--dump', type=Path, help='optional private six-LUN snapshot, never a preview')
     args = parser.parse_args(argv)
-    print('TARGET NOT READY: storage driver not wired. This check never authorizes flashing.')
+    print('TARGET NOT READY: no unixnu partition on the phone. This check never authorizes flashing.')
     try:
         content = check_files()
     except Invalid as exc:
@@ -224,10 +287,12 @@ def main(argv=None):
     except (OSError, KeyError, TypeError, ValueError, RecursionError):
         print('CONTENT FAIL: cannot read the fixed profile, raw image or build report', file=sys.stderr)
         return 1
-    print(f'CONTENT PASS: {OS} SHNGROOT v1, {content.size} bytes, SHA-256 {content.image_hash}')
+    print(f'CONTENT PASS: {OS} SHNGROOT {"v2" if content.objects else "v1"}, {content.size} bytes, SHA-256 {content.image_hash}')
     print(f'Manifest SHA-256: [0,4064) {content.inner_hash}; [0,4096) {content.manifest_hash}')
     for row in content.windows:
         print(f"{row['name']}: offset {row['offset']:#x}, {row['size']} bytes, 512 B read-only, SHA-256 {row['sha256']}")
+    for row in content.objects:
+        print(f"{row['name']}: offset {row['offset']:#x}, {row['size']} bytes, 4096 B data object, SHA-256 = signed table hash")
     print(f'Provisional build limit: {content.build_limit} B ({content.build_limit / GIB:g} GiB), not target geometry.')
     print(f'Estimates: 4 MiB guard, 1 GiB log, 32 GiB Data + {OVERHEAD} B overlay header and bitmap.')
     for gib in (20, 64):

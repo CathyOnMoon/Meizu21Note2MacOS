@@ -33,7 +33,7 @@ def fixture():
     image = bytearray(5 * MIB)
     struct.pack_into('<8sIIQ', image, 0, b'SHNGROOT', 1, 3, len(image))
     report = dict(image_bytes=len(image), userdata_bytes=124 * GIB, source='local', hardware_tested=False,
-                  windows=[], objects=[], flash_command=PRIVATE)
+                  windows=[], objects=[], flash_command=f'fastboot flash userdata {check.BUILD / "userdata-root.img"}')
     pins = {}
     for i, (name, start, size) in enumerate((('OS', MIB, MIB + 512), ('SystemOS', 3 * MIB, 512), ('App', 4 * MIB, 1536))):
         data = bytes([i + 1]) * size
@@ -67,7 +67,7 @@ class ContentTests(unittest.TestCase):
     def verify(self, raw=None, report=None):
         self.stream = Sequential(self.image if raw is None else raw)
         return check.verify(self.stream, len(self.image), json.dumps(self.report).encode() if report is None else report,
-                            self.pins)
+                            self.pins, None, False)
 
     def test_one_pass_and_no_target(self):
         result = self.verify()
@@ -265,6 +265,109 @@ class GeometryTests(unittest.TestCase):
             uefi.load_dump.side_effect = ValueError('damaged')
             self.assertRaises(ValueError, check.snapshot, directory)
             adb.load.assert_called_once()
+
+
+
+def v2_fixture():
+    """Three block-aligned windows (as the real images are) plus one "<window>.vroot" object per window,
+    laid out exactly as userdata.py: a 4096-byte manifest, then from 1 MiB each extent zero-padded
+    to the next MiB; the checker's sequential pass verifies the padding is zero."""
+    image = bytearray(MIB)                  # manifest block + zero padding up to 1 MiB
+    report = dict(image_bytes=0, userdata_bytes=64 * GIB, source='local', hardware_tested=False,
+                  windows=[], objects=[], flash_command=f'fastboot flash userdata {check.BUILD / "userdata-root.img"}')
+    pins, tables, layout = {}, {}, []
+    cursor = MIB
+    for i, (name, blocks) in enumerate((('OS', 3), ('SystemOS', 1), ('App', 1))):
+        size = blocks * 4096
+        data = bytes([i + 1]) * size
+        image += data
+        digest = hashlib.sha256(data).digest()
+        pins[name] = digest.hex()
+        report['windows'].append(dict(name=name, offset=cursor, size=size, sha256=digest.hex()))
+        layout.append((name, cursor, size, digest))
+        pad = (size + MIB - 1) // MIB * MIB - size
+        image += bytes(pad)
+        cursor += size + pad
+    for j, (name, start, size, _) in enumerate(layout):
+        table = bytes([0x10 + j]) * (32 * (size // 4096))
+        image += table
+        digest = hashlib.sha256(table).digest()
+        tables[name] = (digest.hex(), size // 4096)
+        report['objects'].append(dict(name=f'{name}.vroot', offset=cursor, size=len(table), sha256=digest.hex()))
+        pad = (len(table) + MIB - 1) // MIB * MIB - len(table)
+        image += bytes(pad)
+        cursor += len(table) + pad
+    total = cursor
+    struct.pack_into('<8sIIQ', image, 0, b'SHNGROOT', 2, 6, total)
+    for i, (name, start, size, digest) in enumerate(layout):
+        struct.pack_into('<32sQQII32s40s', image, 24 + i * 128, name.encode(), start, size, 512, 1, digest, bytes(40))
+    for j, row in enumerate(report['objects']):
+        struct.pack_into('<32sQQII32s40s', image, 24 + (3 + j) * 128, row['name'].encode(), row['offset'], row['size'],
+                         4096, 3, bytes.fromhex(row['sha256']), bytes(40))
+    report['image_bytes'] = total
+    assert len(image) == total, (len(image), total)
+    seal(image, report)
+    return image, report, pins, tables
+
+
+class ObjectTests(unittest.TestCase):
+    """v2: the block tables are data objects bound to the signed policy headers."""
+
+    def setUp(self):
+        self.image, self.report, self.pins, self.tables = v2_fixture()
+
+    def verify(self, raw=None, report=None, tables='keep', require=True):
+        self.stream = Sequential(self.image if raw is None else raw)
+        return check.verify(self.stream, len(self.image), json.dumps(self.report).encode() if report is None else report,
+                            self.pins, self.tables if tables == 'keep' else tables, require)
+
+    def test_objects_bound_to_signed_tables(self):
+        result = self.verify()
+        self.assertEqual(self.stream.pos, len(self.image))
+        self.assertEqual([o['name'] for o in result.objects], ['OS.vroot', 'SystemOS.vroot', 'App.vroot'])
+        self.assertEqual([o['sha256'] for o in result.objects], [self.tables[n][0] for n in check.WINDOWS])
+
+    def test_table_hash_must_equal_the_signed_header(self):
+        # A table replaced by other bytes and re-sealed in the manifest still differs from the signed header.
+        original = bytes(self.image)
+        start, size = self.report['objects'][0]['offset'], self.report['objects'][0]['size']
+        self.image[start:start + 16] = b'\xff' * 16
+        digest = hashlib.sha256(self.image[start:start + size]).digest()
+        struct.pack_into('<32s', self.image, 24 + 3 * 128 + 56, digest)   # ENTRY.sha256
+        self.report['objects'][0]['sha256'] = digest.hex()
+        seal(self.image, self.report)
+        self.assertRaisesRegex(check.Invalid, 'signed policy table hash', self.verify)
+        self.image = bytearray(original)
+
+    def test_table_block_count_must_describe_the_window(self):
+        wrong = {n: (self.tables[n][0], self.tables[n][1] + 1) for n in check.WINDOWS}
+        self.assertRaisesRegex(check.Invalid, 'block count', self.verify, tables=wrong)
+
+    def test_objects_are_required_when_asked(self):
+        image, report, pins = fixture()
+        self.assertRaisesRegex(check.Invalid, 'without the .vroot', check.verify, Sequential(image), len(image),
+                               json.dumps(report).encode(), pins, self.tables, True)
+        self.assertEqual(check.verify(Sequential(image), len(image), json.dumps(report).encode(), pins, None, False).objects, [])
+
+    def test_object_flags_blocks_and_order(self):
+        base = (24 + 3 * 128)
+        for offset, fmt, value, message in ((base + 48, '<I', 512, 'data object blocks'), (base + 52, '<I', 1, 'data object blocks'),
+                                            (base + 52, '<I', 2, 'data object blocks'), (base, '<32s', b'App.vroot'.ljust(32, b'\0'), 'name, order'),
+                                            (base + 32, '<Q', base + MIB, 'object extent'), (base + 40, '<Q', 33, 'object extent')):
+            with self.subTest(offset=offset, value=value):
+                image = bytearray(self.image)
+                struct.pack_into(fmt, image, offset, value)
+                seal(image, self.report)
+                self.assertRaisesRegex(check.Invalid, message, self.verify, raw=image)
+
+    def test_object_bytes_are_hashed(self):
+        image = bytearray(self.image)
+        image[self.report['objects'][2]['offset'] + 5] ^= 1
+        self.assertRaisesRegex(check.Invalid, 'data object SHA-256', self.verify, raw=image)
+
+    def test_report_object_rows_must_match_the_manifest(self):
+        self.report['objects'][1]['offset'] += MIB
+        self.assertRaisesRegex(check.Invalid, 'report object mismatch', self.verify)
 
 
 if __name__ == '__main__':
