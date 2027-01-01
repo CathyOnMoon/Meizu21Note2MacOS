@@ -26,22 +26,14 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Resolve the UniXNU revision
+        env:
+          UNIXNU_REF: ${{ inputs.unixnu_ref }}
         run: |
-          ref="${{ inputs.unixnu_ref }}"
+          ref="$UNIXNU_REF"
           if [ -z "$ref" ]; then
-            ref=$(python3 - <<'EOF'
-            import re, tomllib
-            record = tomllib.load(open('porting.toml', 'rb'))
-            for area in record['area']:
-                for text in area.get('inputs', []):
-                    m = re.search(r'UniXNU framework at ([0-9a-f]{40})', text)
-                    if m:
-                        print(m.group(1))
-                        raise SystemExit
-            raise SystemExit('no UniXNU framework revision in porting.toml')
-          EOF
-          )
+            ref=$(python3 -c 'import re, tomllib; record = tomllib.load(open("porting.toml", "rb")); texts = [t for a in record["area"] for t in a.get("inputs", [])]; print(next((m.group(1) for t in texts if (m := re.search(r"UniXNU framework at ([0-9a-f]{40})", t))), ""))')
           fi
+          test "${#ref}" = 40
           echo "REF=$ref" >> "$GITHUB_ENV"
       - name: Fetch UniXNU at that revision
         run: |
@@ -59,7 +51,7 @@ jobs:
           "$cc" -static -O2 -Wall -Wextra -Werror "$RUNNER_TEMP/unixnu/scripts/dual_sys/f2fs-shrink.c" -o out/dual_sys/f2fs-shrink
           file out/dual_sys/f2fs-shrink | tee -a "$GITHUB_STEP_SUMMARY"
           sha256sum out/dual_sys/f2fs-shrink | tee out/dual_sys/SHA256SUMS | tee -a "$GITHUB_STEP_SUMMARY"
-          echo "UniXNU revision: $REF" >> out/dual_sys/SHA256SUMS
+          echo "UniXNU revision: $REF" | tee out/dual_sys/SOURCE.txt | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Self-test and upstream host tests
         run: |
           out/dual_sys/f2fs-shrink self-test
@@ -71,5 +63,6 @@ jobs:
           path: |
             out/dual_sys/f2fs-shrink
             out/dual_sys/SHA256SUMS
+            out/dual_sys/SOURCE.txt
           if-no-files-found: error
           retention-days: 30
