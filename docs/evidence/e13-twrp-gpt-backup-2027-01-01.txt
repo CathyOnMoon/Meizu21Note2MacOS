@@ -1,0 +1,65 @@
+E13 - m2468 GPT backup in the owner's TWRP (route change), 2027-01-01 11:32-11:50.
+Device HEAD abf606510f128da659b8bffaf5d5b275bf738610 plus LOCAL WORKING TREE. Private logs, raw regions and
+analysis: evidence/e13-twrp-2027-01-01-nCAozuSG/ (never in the repository).
+
+Decision (owner, 2027-01-01): after E10-E12 produced no GPT bytes, follow upstream UniXNU
+(scripts/dual_sys/twrp.sh and docs/zh/porting/dual-system-partition.md work in TWRP root with dd). For this
+round only the owner approved writes to recovery_a (the third-party TWRP image) and misc (an 8 KiB bootloader
+command), each confirmed separately, both restored afterwards. Slot b was not used.
+
+Images, hash-verified before every write: ~/Downloads/魅族21Note-TWRP刷入工具/twrp_Meizu21Note.img 104857600
+bytes 478fb108... (E6); misc.bin 8192 bytes 837cb829... ("boot-recovery" then zeros); stock recovery.img
+104857600 bytes ea6bba56... (E7, slot a's image); misc-zero.bin 8192 zero bytes 9f1dcbc3....
+
+Session
+  precheck 11:32:47: one phone, USB identity match, unlocked yes, slot a successful yes / unbootable no,
+    snapshot none, battery 4370 mV, recovery_a 0x6400000, misc 0x100000.
+  fastboot flash recovery_a (TWRP)        OKAY, 102400 KB
+  fastboot flash misc (boot-recovery)     OKAY, 8 KB
+  fastboot reboot                         OKAY
+  TWRP 3.7.1_16-Meizu_21Note started on the boot_a kernel 5.15.119: adb state recovery, uid 0 (u:r:su:s0),
+    ro.boot.slot_suffix _a, verifiedbootstate orange. TWRP had mounted /metadata (sda21) read-write for its
+    own files; /data (sda23) was neither mounted nor decrypted. TWRP also sets sys.boot_completed=1.
+  Read-only export 11:45-11:46 over adb exec-out "dd if=... 2>/dev/null": first and last 64 KiB of sd[a-f],
+    each read twice and identical; blockdev sizes; sysfs start/size of every partition; by-name links;
+    /proc/partitions and /proc/mounts; misc (1 MiB). Nothing was written to the phone.
+  adb reboot bootloader 11:48:32; guard 11:48:42 (slot a still successful yes).
+  fastboot flash recovery_a (stock)        OKAY
+  fastboot flash misc (zero)               OKAY
+  fastboot reboot; Flyme sys.boot_completed=1 at 11:49:54, slot _a, orange, battery 100 %, 18 C.
+
+Disk geometry (4096-byte logical blocks everywhere; the UFS LUN is the last field of the kernel's sysfs path
+.../1d84000.ufshc/host0/target0:0:0/0:0:0:N):
+  sda LUN 0  507946991616 bytes, 124010496 LBAs, 32 entries, 23 used
+  sdb LUN 1  20971520 bytes, 5120 LBAs, 5 used      sdc LUN 2  20971520 bytes, 5120 LBAs, 5 used
+  sdd LUN 3  33554432 bytes, 8192 LBAs, 3 used       sdf LUN 5  33554432 bytes, 8192 LBAs, 5 used
+  sde LUN 4  4294967296 bytes, 1048576 LBAs, 96 entries, 78 used
+
+Analysis (offline, check by check against UniXNU scripts/dual_sys/gpt.py): signatures, revisions, header and
+entry CRCs, primary/backup agreement, protective MBRs, usable ranges, partition ranges, overlaps and GUID
+uniqueness are conventional on all six LUNs. The only non-standard content: LUN 1-5 end with one unused slot
+named last_parti (zero type GUID, non-zero unique GUID, the remaining LBAs, attribute bit 60), the Qualcomm
+partition tool's end-of-list marker. LUN 0 has none (userdata reaches the last usable LBA). Both Capture.c and
+gpt.py treat any non-zero unused slot as corrupt: this is the V22 of E12.
+
+LUN 0: userdata is entry 23, LBA 2337384..124010490 = 498306162688 bytes (464.146 GiB), the last partition in
+LBA order; misc 8200..8455; super 158280..2255431; metadata 2255464..2271847; rawdump 2271848..2337383.
+LUN 4: abl_a 97286..97541 (1 MiB), featenabler_a 283654..283685 (128 KiB), boot_a 114054..138629 (96 MiB),
+boot_b 458227..482802, recovery_a 316006..341605 (100 MiB), recovery_b 652499..678098.
+
+Tooling (host, same day)
+  scripts/gpt_backup.py: load_table() repeats the gpt.GPT checks and accepts only the last_parti marker as a
+    non-zero unused slot; the result is a gpt.GPT (split() unchanged). gpt-dump.py, gpt_uefi.py and
+    gpt-split.py load through it. gpt-dump.py identifies TWRP by ro.twrp.version instead of
+    sys.boot_completed != 1. scripts/test-gpt-split.py: 15 tests (marker accepted; a renamed, out-of-range,
+    unnamed or merely non-zero unused slot rejected), test-gpt-uefi.py 12, test-gpt-root.py 13.
+  The real regions import into the project snapshot format and validate. gpt-split.py plan --size-gib 64:
+    unixnu LBA 107233024..124010239 (entry 24), userdata 464.146 -> 400.145 GiB, 1028096-byte tail gap,
+    preview only. check-gpt-root.py --dump: content PASS (SHNGROOT v1 17466130432 bytes 221d18c7...),
+    geometry rejected because no unixnu exists yet, target not ready.
+
+For the next step: upstream twrp.sh would stop on this TWRP (its sys.boot_completed guard) and its planner
+would fail on last_parti; F2FS shrink was not probed (it needs /data mounted, a filesystem-state write that
+was not done). Nothing was written to GPT, userdata or any partition except recovery_a and misc, both restored.
+Second session (E14): canonical snapshot with scripts/gpt-dump.py and raw partition images, see
+docs/evidence/e14-twrp-partition-images-2027-01-01.txt.

@@ -9,7 +9,7 @@
 | 1 | **`fastboot boot` 不可用**：魅族 ABL 裁掉了 CmdBoot，测试镜像只能刷进分区。**本机 E3 实测**：下载 OKAY，`Booting` 返回 `unknown command`。 | RiverKawa271828 魅族 20 移植；本机 `docs/evidence/e3-fastboot-boot-2026-12-30.txt` |
 | 2 | **ABL 完全忽略 boot 镜像的 ramdisk**，解压后的内核上限约 83.5 MiB（gunzip 窗口 [0x80080000, 0x85580000)）。载荷不能塞进 boot.img，只能放单独的 ESP 分区由 UEFI 读。 | 同上 |
 | 3 | **ABL 自己传设备树**（用 vendor_boot 里的 DTB 做 BoardDtMatch）；boot 镜像里追加 DTB 会不过校验。`append_dtb = false`。 | 同上；leluo123 |
-| 4 | **同槽位连续失败 7 次，ABL 自动掉回 fastboot**；`fastboot --set-active=b` 重置计数。这是「保留 Flyme」的保险：槽 b 的镜像坏了，手机自己回 fastboot，槽 a 的 Flyme 照常。 | 同上（r55d，实测 retry-count 7） |
+| 4 | **连续失败 7 次后自动回 fastboot 只在魅族 20 上有记录。** 21 Note 实测 `--set-active=b` 会重置计数，未验证归零时的行为。不要依赖自动回退。 | 魅族 20 r55d；本机 E4 |
 | 4a | **本机 E1 实测：槽 b 带着不可启动标记**（`slot-unbootable:b:yes`，同时 `slot-successful:b:yes`，retry-count 6）。**E4 实测：刷 `boot_b` 就清掉了它**——刷写把该槽复位为 `unbootable:no` / `successful:no` / `retry-count:7`，ABL 正常启动槽 b。leluo123 的「slot b 不可靠」至少不是这个标记造成的。 | 本机 E1 / E4，`docs/evidence/e1-…`、`e4-boot1-…` |
 | 5 | leluo123 记录「**slot b 不可靠**，刷完必须 `--set-active=a`」；魅族 20/21 的移植则一直用 boot_b 成功。21 Note 的槽 b 已在 E4 实测可用（刷写清掉不可启动标记，ABL 正常启动它）。 | leluo123/m2468-uefi README |
 | 6 | 固件 **`ENABLE_SECUREBOOT=0`**：=1 时 LoadImage 会拒签。 | 魅族 20 UniXNU 移植 |
@@ -49,7 +49,7 @@
 | 30 | `adb` 一连上电脑，`adb devices` 就会把序列号打到终端；抓日志、写证据前先把 `serialno` / `chipid` / `socid` 行脱敏，原始文件只留在本机 `~/Projects/m2468/evidence/`，仓库里只放脱敏副本。 | 本机 E1 |
 | 31 | **21 Note 的 ABL 不配置 SPMI 总线**：UEFI 里 `PmicDxeLa` 一探测 PMIC 就同步异常（本机启动 1 实测：`Synchronous Exception at 0xC46BD840`，SPMI.dll+0x3840 ← PmicDxe.dll+0xD044 ← DxeCore.dll；`SPMI.inf(258)`）。`PmicDxe` 在 APRIORI 里，它崩了后面的 DXE 全不执行。leluo123 的做法是关掉 `PmicDxe`（`uefi-m2468` `7d93e91` 起照做）。代价：没有任何 PMIC 协议——`ButtonsDxe` 的 DEPEX 需要其中两个，拿掉 `PmicDxe` 后它根本不被调度（启动 2 时的「不崩」其实是没跑），整张启动顺序表照样过了。魅族 20 同一驱动开着能启动，差别在 ABL。 | 本机 E4 启动 1；leluo123 `04_突破报告` |
 | 32 | **刷写和 `--set-active=<槽>` 都会复位目标槽的元数据**（`successful` → `no`，`retry-count` → `7`）。回到槽 a 之后槽 a 也是 `successful:no`，要让 Flyme 完整启动一次重新标记，不要回槽后马上断电。一次失败启动 + 一次组合键进 fastboot 会让计数 7 → 5。 | 本机 E4 |
-| 33 | **固件没有超时、没有温度管理**：崩溃后死循环，屏幕停在日志上（启动 1 停了约 9 分钟，未发热）。每次固件测试控制在 3 分钟内，由人长按电源结束。固件不写闪存（FD 无可写变量区），死循环本身对手机无害。 | 本机 E4 |
+| 33 | **固件没有超时、没有温度管理**：崩溃后会死循环（启动 1 停了约 9 分钟，未感到发热）。每次启动测试须有人在场，控制在 3 分钟内。模拟 NVRAM 不等于没有其他写盘路径；不能在写盘时强制重启。 | 本机 E4；E8 源码复核 |
 | 34 | **SPMI 通道寄存器一读就外部中止**（本机启动 2 实测）：leluo123 的调试探针 `SpmiResetDxe` 读 `0x0C500008` 触发 `Data abort: Synchronous external abort`（ESR 0x96000010），它前面的 core / cnfg 寄存器读取没有中止。异常处理程序打印完就死循环，后面的驱动、BDS 全不执行。所以 `SpmiResetDxe` 必须去掉（`uefi-m2468` `b20169d` 起已删）；在固件自己把 arbiter 配好之前，任何碰 SPMI 通道区的驱动都会这样。 | 本机 E4 启动 2 |
 | 35 | **屏幕上的日志是一个环，不是向上滚动的终端**：Silicium 的 `FrameBufferSerialPortLib` 写满一屏后回到最顶上覆盖最旧的行，并在新旧行之间留一个空行。读照片：先从空行下面一路读到底边（旧），再从顶边读到空行（新）。一屏约 115 行 × 70 列。拍照要**分上下两张、稍微重叠**拍全，只拍下半截会把最新的一段当成最旧的。 | 本机 E4 启动 2；`SiliciumPkg/Library/FrameBufferSerialPortLib/FrameBufferSerialPortLib.c` |
 | 36 | **固件启动到底的样子（本机启动 3 实测）**：UniXNU 菜单先用内置配置起来（`version 0.1.0`、`built-in configuration`、4 个动作项 Return to firmware / Restart / Power off / Tools、粉字 `no boot entry found`、倒计时 10 秒），因为 rawdump 上还没有载荷。倒计时走完执行默认项「Return to firmware」→ 回到 BDS → 没有可启动的系统 → 显示 `Failed to Find an Operating System!`（`PlatformBootManagerUnableToBoot`），再停 10 秒关机。看到这两幕不是故障，是「载荷还没放」。 | 本机 E4 启动 3；`SiliciumPkg/Library/BootManagerLib/BootManager.c` |
@@ -79,21 +79,17 @@
 装好的 `/opt/homebrew/opt/llvm/bin` **不要加进 PATH**：CI 的内核构建用 Xcode 的 clang，brew llvm 在 PATH 上会让本机内核和 CI 不再可比；
 UniXNU 的 `util.tool()` 在 PATH 上找不到时会自己去 `/opt/homebrew/opt/llvm/bin`、`/opt/homebrew/opt/lld/bin` 找，载荷步骤的入口探针
 （`llvm-nm`、`ld.lld`、`llvm-objcopy`、`llvm-size`、`llvm-readelf`）靠这个过。 | 本机 2026-12-31；`UniXNU/scripts/unixnu/util.py`（`EXTRA_BIN`） |
-| 49 | **21 Note 的分区分在 6 个 UFS LUN 上，`userdata` 是 LUN0 的最后一项；改 LUN0 的 GPT 碰不到启动链**：Flyme 下 `ls -l /dev/block/bootdevice/by-name/`
-（shell 用户就能读，不需要 root）给出映射——`sda`=LUN0：ssd、persist、misc、…、super(18)、metadata(21)、rawdump(22)、userdata(23)；`sdb`/`sdc`=xbl_a/b；
-`sde`=LUN4：uefi、aop、tz、hyp、modem、abl、boot、recovery、vendor_boot、init_boot、dtbo、vbmeta…78 个。所以最坏情况（LUN0 主 GPT 写坏）Flyme 起不来，
-但 ABL / fastboot 还在，备份 GPT 可写回。`/sys/block/*/size`、`/proc/partitions` 对 shell 用户是 Permission denied，LBA 偏移和原始 GPT 要 root 才能读。
-Flyme 的 /data 是 f2fs + 元数据加密（挂 dm-57），内核 5.15.119——**没有 `F2FS_IOC_RESIZE_FS`**（主线 6.6 才有），UniXNU 的
-`scripts/dual_sys/partition.py` 无损缩小在这台机器上走不通。 | 本机 2026-12-31 15:34，Flyme 下 adb 只读采集；`docs/evidence/e6-stage3-layout-2026-12-31.txt` |
-| 50 | **魅族 21 Note 的 TWRP 镜像不含内核：recovery 模式用当前槽 `boot` 分区里的内核**。ROM乐园的 `twrp_Meizu21Note.img` 是 Android boot image v4，
-`kernel_size = 0`、ramdisk 约 48 MiB（lz4）。在槽 a 上配 Flyme 的内核没问题；在槽 b 上 `boot_b` 是本移植的 UEFI，TWRP 起不来。要在槽 b 用它，
-`boot_b` 得临时放回 Flyme 原厂 boot.img（从 Flyme 官方完整包的 payload.bin 提取）。包里另有 `misc.bin`（`boot-recovery` 命令块，要写 `misc`——
-红线分区，不要用；ABL 的 fastboot 菜单本身能选 recovery mode）。离线拆包：ramdisk 是 `02 21 4c 18` 开头、后面直接跟「压缩块长度 + LZ4 块」
-（没有标准 legacy 格式的块大小字段），lz4 命令行不认，要用 python-lz4 的 `block.decompress(…, uncompressed_size=8 MiB)` 逐块解。 |
-本机 2026-12-31 15:40；`docs/evidence/e6-stage3-layout-2026-12-31.txt` |
-| 51 | **Flyme 官方完整包是 SignApk 签名的 A/B OTA zip（`MEIZU21NOTE_IMAGE.zip`，6.99 GB）：macOS 归档实用工具报「格式不正确」打不开，
-`tar -xvf`（bsdtar）能解。** 里面是 payload.bin（版本 2，36 个分区），要用 payload-dumper-go 之类提取；每个启动链镜像都是带 AVB 哈希脚注的
-整分区镜像（文件大小 = 分区大小）。boot 和 recovery 是**链式 vbmeta**分区：镜像脚注里的 vbmeta 用魅族自己的密钥签，顶层 vbmeta.img 只放
-公钥；hash descriptor 的布局是 image_size(8) + 算法(32) + 长度(16) + 保留(60) + 名字 + 盐 + 摘要，摘要 = sha256(盐 + 镜像前 image_size
-字节)。**原厂 recovery.img 同样 kernel_size = 0**：recovery 永远用当前槽 boot 里的内核。ramdisk 的 lz4 流是 `02 21 4c 18` 后直接跟
-「压缩长度 + LZ4 块」（和 TWRP 一样，见第 50 条）。 | 本机 2026-12-31 16:21；`docs/evidence/e7-flyme-package-2026-12-31.txt` |
+| 49 | **盘符不是 LUN 编号，分区号也不是 LBA 顺序。** Flyme 的 by-name 显示 `userdata` 是 `sda23`；还要用 sysfs SCSI 地址和六盘主备 GPT 核实。即使 xbl 和 ABL 在别的盘，`sda` 仍有 `misc`、`super`、`vbmeta_system*` 和 `metadata`，不能承诺写坏后 fastboot 一定可用。 | 本机 E6；`scripts/gpt-dump.py` |
+| 50 | **TWRP 和原厂 recovery 都不带内核。** 镜像头 `kernel_size=0` 表明需要外部内核，不能证明槽 b 入 recovery 的方式或 ABL 会放行未签名的 TWRP。`misc.bin` 禁用；不能假定存在 Recovery 菜单。两份 ramdisk 的 `02 21 4c 18` 后直接是每块的压缩长度和 LZ4 块，可用 python-lz4 `block.decompress`（8 MiB 缓冲区）。 | 本机 E6、E7（仅拆包） |
+| 51 | **OTA 镜像不是原分区备份。** macOS 归档实用工具拒绝的这份 ZIP 可用 bsdtar 解包。payload v2 的 36 个分区中已提取 7 个；5 个有 AVB footer，另 2 个是独立 vbmeta。例：`dtbo.img` 12 MiB，分区 24 MiB。比对包内哈希和槽 a 的启动元数据不能替代槽 b 的实测，更不能当作 9008 救砖。 | 本机 E1、E7 |
+| 52 | **Linux 5.15.119 不能作为必须格式化的依据。** 该版本已有 `F2FS_IOC_RESIZE_FS`；原厂内核中也有 `f2fs_resize_fs` 字串。仍须确认 recovery 实际内核、解密、映射、F2FS 几何、checkpoint 和空间。不得用实际缩容试探；不能只缩 GPT，读不出 Data 不要格式化。 | [Linux 5.15.119](https://github.com/gregkh/linux/blob/v5.15.119/fs/f2fs/gc.c#L1995-L2094)；`UniXNU/docs/zh/porting/dual-system-partition.md`；E6、E7 |
+| 53 | **只读采集也会泄露身份。** ADB 异常可能包含 `-s` 的参数。只报告操作、退出码和已校验的盘符；六盘全部校验、回读后才生成 `SHA256SUMS`。清单不是身份凭证，备份与离线预览目录都不出本机。 | `scripts/test-gpt-split.py`（模拟 ADB） |
+| 54 | **诊断镜像不能只看编译成功。** E9 第一版能打包，但主机模拟时 UBSan 在 Mu 的 `AddCodeWordBits` 报负数左移。诊断版独立库改用无符号掩码，去掉重复写，重新验证。优化后的 `.map` 不一定含库名，实际静态库路径查 `static_library_files.lst`，再与固件卷中的 EFI 字节交叉核对。 | [E9](evidence/e9-gpt-probe-host-2027-01-01.txt) |
+| 55 | **根卷文件名不等于目标分区。** `userdata-root.img` 只描述相对窗口，报告容量来自构建时的临时 LBA；本次实际是 124 GiB，并非 64 GiB。生成器默认目标是 Android 数据分区，不能照用。内容通过、目标容量足够、文件系统已安全处理、内核能找对分区是不同条件。 | `scripts/check-gpt-root.py`；E9 |
+| 56 | **移除自动修表不能顺带移除厂商正常加载所需的分区视图。** E10 真机中 `PILDxe` 在 `uefipil.cfg` 的 `[AUTO] ABL` 路径上报 `Failed to read from partition` 和 `Calling target panic`。原固件的 `DiskIoDxe`、`PartitionDxe` 排在 `UFSDxe` 前，E9 诊断版将其删除。缺少子分区句柄是首要假设，不是 ABL 损坏的证据。不能通过跳过厂商校验来解决。 | [E10](evidence/e10-gpt-probe-boot1-2027-01-01.txt) |
+| 57 | **高通分区表末尾有一个 `last_parti` 结束标记。** LUN 1–5 的最后一个已用条目之后有一个类型 GUID 全零、其余非零的条目（名字 `last_parti`、覆盖剩余空间、属性位 60）；LUN 0 没有。UniXNU 的 `gpt.py` 和诊断固件的 `Capture.c` 都把「非全零的闲置条目」当作损坏，这就是 E12 的 `V22`。`scripts/gpt_backup.py` 的 `load_table` 只按名字接受这一种标记，其它闲置内容仍拒绝。 | [E13](evidence/e13-twrp-gpt-backup-2027-01-01.txt) |
+| 58 | **这台 TWRP 3.7.1_16 与上游脚本的假设不同。** adb 状态是 `recovery` 不是 `device`；它把 `sys.boot_completed` 也设为 1（上游 `twrp.sh` 的「Android is running」守卫会停）；启动时把 `/metadata` 挂为读写（`/data` 不挂载、不解密）；自带 `sgdisk` 没有 `-v`。识别 TWRP 用 `ro.twrp.version` + uid 0。 | [E13](evidence/e13-twrp-gpt-backup-2027-01-01.txt) · [E14](evidence/e14-twrp-partition-images-2027-01-01.txt) |
+| 59 | **早期 DXE 驱动里调用 `gRT->ResetSystem(EfiResetShutdown)` 不会关机。** E12 的停点路径请求关机，手机反而反复重启（槽 b 重试只减 1 次）。完整固件在 BDS 末尾的同一调用是正常关机（E4 启动 3）。诊断/停点就停在死循环里，由机主长按电源结束。 | [E12](evidence/e12-gpt-probe-boot2-2027-01-01.txt) |
+| 60 | **UFS LUN 编号在 sysfs 路径的最后一组。** 内核路径 `…/1d84000.ufshc/host0/target0:0:0/0:0:0:N` 是 host:channel:target:lun，LUN 是最后一个 N；本机 `sda`–`sdf` 对应 LUN 0–5。不要取第三段。 | [E13](evidence/e13-twrp-gpt-backup-2027-01-01.txt) |
+| 61 | **停点信息要带上具体错误码。** E10 只显示阶段，E12 显示了阶段 `V22` 却没显示 `CaptureOne` 的错误码，多耗一轮才靠 TWRP 的真实数据定位。任何「停」都要把能区分原因的最小信息打出来。 | [E12](evidence/e12-gpt-probe-boot2-2027-01-01.txt) |
+| 62 | **不要用自造工具替代上游流程。** 三个版本的「绝对只读」诊断固件、两次真机、零字节；上游 UniXNU 直接在 TWRP root 里 `dd`，一次 15 分钟的会话拿到全部数据。先把上游流程跑通，再谈加固。 | E10–E14 |

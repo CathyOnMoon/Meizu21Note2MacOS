@@ -1,0 +1,45 @@
+E10 - Meizu 21 Note m2468, first independent GPT diagnostic boot, 2027-01-01 UTC+08.
+No GPT capture. Test ended. Flyme back on slot a. The E9 diagnostic remains on inactive boot_b.
+Image: E9 corrected local build b26581a12a4d41c4480f3596e10addd2f0ae98baf7de821f3ddf1f9fe0002ba3,
+843776 bytes, FD ff0babb3..., based on device HEAD abf606510f128da659b8bffaf5d5b275bf738610 plus the E9 work tree.
+This was a firmware test, not an XNU boot. Original logs and screen photo stay on the owner's Mac.
+
+Timeline (one confirmation per action; USB identity matched E1; unlocked yes rechecked before fastboot changes)
+  00:13:31  Flyme a, boot_completed=1, incremental 1764665171, 100%, battery 21.0 C.
+  00:14:06  adb reboot bootloader (exit 0).
+  00:14:37  bootloader fastboot, slot a successful and bootable, snapshots none, battery-soc-ok yes,
+            4369 mV. Both boot partitions 100663296 bytes, local probe and boot-3 fallback hashes match.
+  00:15:23  fastboot flash boot_b (E9 candidate). The client reported an unsupported preliminary read:
+            'Failed to fetch first 1048576 bytes of super partition' / 'unknown command'. Sending 824 KB
+            OKAY (0.020s), Writing boot_b OKAY (0.011s), fastboot exit 0. The wrapper stopped on the word
+            FAILED. Checked the two preceding messages and the write receipt separately; no repeat flash.
+            No super write. No on-device image hash readback available.
+  00:15:37  current a, successful yes; b unbootable no, retry-count 6 -> 7.
+  00:16:32  fastboot --set-active=b OKAY. Confirmed current b, a still successful.
+  00:17:16  fastboot reboot OKAY, b retry-count 7.
+  Screen: the log below appeared briefly and the display went black. No QR or probe error counter observed.
+  00:19:00  fastboot USB reappeared after manual return. The 104 s interval is not proof of timer expiry.
+  00:19:21  b retry-count 6, a successful and bootable, no snapshot in progress.
+  00:19:50  fastboot --set-active=a OKAY; confirmed current a, unbootable no, successful no, retry-count 7.
+  00:20:18  fastboot reboot OKAY.
+  00:20:44  Same device, Flyme _a, boot_completed=1, incremental 1764665171, battery 100%, 26.0 C.
+
+Panel excerpt (the upper left edge of the first few lines is clipped; final lines legible):
+  ... CPU Vectors region not present in cfg file !
+  QseeResponse->result = 0xE / Status = 0x7 (repeated)
+  LoadImageFromPartitionUsingGuid Failed: 14
+  Failed to start featenabler_a TA, status = 14
+  pil-abl Failed to read from partition
+  pil-abl Failed to load ELF file
+  Auto processing of uefipil.cfg failed, Calling target panic
+
+Interpretation, not a readback of any partition:
+  Binaries/mars/RawFiles/uefipil.cfg at 036ba9f7: [AUTO] selects ABL (36-37); [ABL] selects Type=elf_fv
+  and a partition GUID (267-274). The read/ELF/target panic strings occur in PILDxe.efi. The feature and
+  partition-lookup messages correspond to FeatureEnablerDxe and TzDxeLA. Those vendor files are present in
+  the boot-3 and E9 volumes. In the boot-3 APRIORI list, DiskIoDxe / PartitionDxe precede UFSDxe and the
+  feature and PIL drivers. E9 removed the partition providers as well as automatic GPT repair. Loss of those
+  partition handles is the leading explanation for this early failure. No evidence that the original ABL or
+  TA partitions are damaged. No evidence the probe's BDS entry ran. Do not retry E9 or modify the stock ABL.
+  The only explicit flash was boot_b; slot changes also affect boot metadata. No repartition, format,
+  recovery write, rawdump replacement or macOS root write. No verified real GPT pair yet.

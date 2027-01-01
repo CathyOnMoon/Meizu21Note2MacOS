@@ -8,47 +8,37 @@
 15 GiB）和 `Cryptex1,SystemOS`（2.31 GiB）原样写在一个裸分区的固定偏移上（`SHNGROOT` 清单），内核经原生 UFS 适配器读取、按机主签名的
 根策略校验，之后才挂 Data 种子（构建脚本里 `XNU_OWNER_DATA_MOUNT` 依赖 `XNU_OWNER_BOOT_MANIFEST`，再依赖已认证的根卷元数据）——所以
 没有根卷窗口就没有 Data，不能只接一半。手机上没有能放下约 18 GiB 的空闲分区：`userdata` 464 GiB（499 GB，f2fs，加密，Flyme 全部数据）、
-`super` 8 GiB、`logdump` 512 MiB、`rawdump` 256 MiB。f2fs 不能原地缩小。
+`super` 8 GiB、`logdump` 512 MiB、`rawdump` 256 MiB。仅缩短 GPT 里的 `userdata` 不会同步缩小 F2FS，会把文件系统尾部截断。
 
-**机主决定（2026-12-31）**：路线 A——从 `userdata` 末尾划出约 20 GiB（含 Data 持久存储则约 56 GiB）给 macOS，`userdata` 重新格式化变小，
-Flyme 数据靠备份恢复；**明确接受改 GPT 的变砖风险**。没选的路线：USB-C 外接盘做根卷（不动分区，但要移植 USB 主机驱动并把根卷读取器
+**机主决定（2026-12-31）**：先研究路线 A——从 `userdata` 末尾划出约 20 GiB（含 Data 持久存储则需更多）给 macOS。机主知悉改表的变砖和数据丢失风险；
+**选择路线不等于授权改表、格式化或写 `recovery_b`**。没选的路线：USB-C 外接盘做根卷（不动分区，但要移植 USB 主机驱动并把根卷读取器
 从 UFS 泛化到通用块设备，数周工作量；用 macOS 时要插着盘）、先继续调研。
 
 **可行性调研（2026-12-31，只查资料，未碰手机）**：
-- 21 Note 有非官方 TWRP（[ROM乐园](http://www.romleyuan.com/lec/read?id=1433)，`fastboot flash recovery twrp.img`；宣称可备份/恢复分区、
-  刷机、救砖；[下载页](http://www.romleyuan.com/lec/read?id=97)）。它能提供改 GPT、重格式化 data 所需的 root 环境。代价：TWRP 刷进
-  `recovery` 分区（本仓库原红线；可用官方卡刷包里的 recovery.img 刷回）。
+- 21 Note 有非官方 TWRP（[ROM乐园](http://www.romleyuan.com/lec/read?id=1433)、[下载页](http://www.romleyuan.com/lec/read?id=97)）。来源页面宣称可备份/恢复分区。`recovery_b` 仍是红线；`recovery_a` + `misc` 只在机主逐轮批准的 TWRP 会话里写（2027-01-01 E13/E14 已实测两次，会后均恢复）。
 - 魅族 21 系列的 EDL 救砖存在但有两道门槛：需要 9008 工程线（可自制，见 [B站 BV1BVW6efE7y](https://www.bilibili.com/video/BV1BVW6efE7y)），
   且线刷包不能跨机型（[魅族 21 的 9008 包](https://m.romjd.com/rom/detail/156077) 不能给 21 Note 用；21 Note 专用包待找）。
-- 先例：魅族 21 的 iOS 移植（UniXNU-meizu21-yish1）不动分区表，把系统卷写进 `userdata` 开头（`fastboot erase userdata` + 刷镜像）——
-  说明本机 ABL 的 fastboot 能直接写 userdata，但它清空安卓数据，不满足「保留 Flyme」。
+- 先例：魅族 21 的 iOS 移植（UniXNU-meizu21-yish1）把系统卷写进 `userdata` 开头。这不是 21 Note 的实测，并且会清空安卓数据，不满足「保留 Flyme」。
 - **核实结果（2026-12-31 15:33–15:50，只读；`docs/evidence/e6-stage3-layout-2026-12-31.txt`）**：
-  - 分区分在 6 个 UFS LUN 上，各自一张 GPT：`userdata` 是 **LUN0（`sda`）的最后一项**（第 23 项）；xbl 在 LUN1/2，boot / recovery / abl / tz
-    等整条启动链在 LUN4（`sde`）。**只改 LUN0 的 GPT 碰不到启动链**：最坏情况是 Flyme 找不到 /data 或 super，fastboot 仍在，备份 GPT 可写回。
-  - Flyme 的 /data：f2fs + 元数据加密（`metadata_encryption`，挂在 dm-57 上），内核 **Linux 5.15.119**。UniXNU 官方的双系统分区工具
-    （`scripts/dual_sys/partition.py`）靠在线缩小 f2fs（`F2FS_IOC_RESIZE_FS`，主线 6.6 才有），本机内核没有 → 无损缩小走不通，
-    路线 A = 改 GPT + Flyme 恢复出厂（/data 重格式化），数据从备份恢复。
-  - TWRP（ROM乐园包，机主下载）离线拆包：m2468 专用（2025-08-10 构建）、带 sgdisk / busybox、adb 直接 root，fstab 记录了本机的加密方案；
-    但 recovery 镜像**不含内核**，要用当前槽 `boot` 分区里的内核——在槽 b（`boot_b` 是本移植的 UEFI）跑不起来。不碰槽 a 的做法：
-    `boot_b` 临时放回 Flyme 原厂 boot.img、TWRP 刷进 `recovery_b`、在槽 b 进 recovery；两样原厂镜像都要从 **Flyme 官方完整包**提取。
-  - Flyme 官方完整包已拆开（16:21；`docs/evidence/e7-flyme-package-2026-12-31.txt`）：与机上是同一版本；原厂 boot.img（96 MiB）、
-    recovery.img（100 MiB）等 7 个启动链镜像提取并核对，**原厂 recovery 同样不含内核**，上面的做法成立。boot / recovery 是链式 vbmeta
-    分区：原厂 boot.img 放到 boot_b 校验照常通过；TWRP 的 vbmeta 没签名，校验会报错，但解锁的引导程序照常启动（前五轮刷进 boot_b 的
-    UEFI 也是这样启动的）。这个包同时是 fastboot 还在时的恢复来源：boot / recovery / init_boot / vendor_boot / dtbo / vbmeta 和整套
-    固件分区都能从里面逐个刷回。
+  - `userdata` 是 `sda23`，分区号最大，LBA 顺序待查。xbl 在其他盘，`boot` / `recovery` / `abl` / `tz` 在 `sde`，但 `sda` 也有 `misc`、`super`、`vbmeta_system_a/b` 和 `metadata`。盘符不是 LUN 身份；坏表可能影响引导或访问分区，不能保证 fastboot 还在或能恢复。
+  - `/data` 是元数据加密下的 F2FS（dm-57）。**更正：**[Linux 5.15.119 已支持在线缩容](https://github.com/gregkh/linux/blob/v5.15.119/fs/f2fs/gc.c#L1995-L2094)，UniXNU 指南引用 6.6 是讲取整，不是版本门槛。原厂内核有相关字串，实际 recovery 的接口、权限、解密、单层等长映射、块和段布局、checkpoint 及可用空间仍待验证。不要用实际缩容试探，不可读时不要格式化。
+  - 第三方 TWRP 配置为免授权 root ADB，带分区工具。即使采集命令只读，也不能保证它启动时不自动挂载或写日志。必须限定可信主机并核实来源。与原厂 recovery 一样，镜像头 `kernel_size=0`。**2027-01-01 实测**：把 TWRP 写进 `recovery_a`、`misc` 写入 `boot-recovery` 命令后，它用 `boot_a` 的原厂内核从槽 a 启动；它把 `/metadata` 挂为读写存放自己的文件，`/data` 未挂载、未解密。
+  - 原厂包 7 份镜像与 OTA 清单相符，启动元数据与槽 a 一致（`docs/evidence/e7-flyme-package-2026-12-31.txt`）。不能据此判断槽 b 的原内容、ABL 对未签名 recovery 的处理或恢复能力。该包不是 9008 线刷包，也不是全盘备份。
+  - [E8](evidence/e8-fastboot-readiness-2026-12-31.txt)：引导程序 fastboot 未见 Recovery 菜单，未报告 `max-fetch-size`。原始 `recovery_b` 备份与读回方法未核实。只查到了分区容量和状态，不能依此放行写入。
   - UniXNU 的 UFS 驱动写死在 LUN0 找名为 `userdata` 的分区：新分区要配一个板级补丁改名字。
   - 机主 2026-12-31：9008 工程线和 21 Note 专用包都没有，决定暂不准备（只是救砖用）；改 GPT 那一轮再提醒一次。
-- 还没核实的：ABL fastboot 能否刷写新分区名（改表后用 `getvar partition-size:<新名>` 试，不行就从 TWRP 用 dd 写根卷）；
-  LUN0 的逻辑块大小和 LBA 顺序（要读原始 GPT）。
+- **已核实（2027-01-01 E13/E14，TWRP root 只读导出）**：六个 LUN 均 4096 字节逻辑块；LUN 0 = 124,010,496 块（473.06 GiB），32 个表项用了 23 个；`userdata` 是 LBA 2,337,384–124,010,490（464.146 GiB），按 LBA 顺序是最后一个，结束于最后一个可用 LBA；六盘主备 GPT 全部常规，唯一特殊项是 LUN 1–5 的 `last_parti` 标记。64 GiB 离线预览：`unixnu` LBA 107,233,024–124,010,239。快照和 97 个分区镜像只在本机。
+- 还没核实的：`/data` 的 F2FS 几何、加密映射与缩容（ioctl）行为、目标分区写入后的可访问性及中断后的恢复路径。
 
-**后果**：走通则 macOS 与 Flyme 共存、各自持久；走不通则退回 USB-C 路线或非持久运行。
+**UEFI 备份的额外限制（E8 源码复核）**：现有固件在加载 FAT 卷上的应用前就可能枚举分区。Mu Basecore `cfb93724` 的 `PartitionDxe/Gpt.c:146–184` 在仅一份表通过校验时尝试修复，`GptLib/Gpt.c:331,360` 会调用 `WriteDisk`。本机没有观察到实际修复。即使采集应用只读，也不能据此重用这套固件做严格只读采集；需先排除自动写回，验证物理 LUN 身份和异常路径。屏幕导出的原始 GPT 同样是私有材料。
 
-**规避**（路线 A 的执行纪律）：每一步单独一轮确认并写明变砖风险；改表前把主/备两份 GPT 原样备份到 Mac 和 `rawdump`；在 TWRP 里先做
-只读演练（ parted / sgdisk 的 `--print` 与模拟）；改表后先确认 Flyme 能正常启动、恢复数据，再写 macOS 根卷；写 GPT 前确认 9008 救砖条件
-（工程线 + 21 Note 专用包）是否已具备，不具备则把这一步的风险等级如实告知机主后再决定是否继续（机主 2026-12-31 已知情并选择暂不准备，改表那轮再确认）。
-  底线不变：不变砖、不损硬件。
+**容量不是写入许可**：macOS 27.3 的三窗口根镜像已实测为 17,466,130,432 字节。按 4 MiB 间隔、1 GiB 日志、32 GiB Data、1,052,672 字节头和位图，合计 52,904,857,600 字节。20 GiB 放不下这套持久 Data；64 GiB 预计余 14.73 GiB，仅供预览。若根策略需要附加数据对象，需重建并重算。构建报告的 124 GiB 只是临时上限。**绝不执行上游构建报告默认写 Android `userdata` 的命令**。
 
-**剩余风险**：中高（GPT 写错且无 9008 救砖 = 变砖；不改 `xbl*`/`abl` 等底层，硬件不会损坏）。
+**当前只做只读备份和离线预览。** `gpt-dump.py` 核对六个 LUN、`userdata` 别名和范围，主备表全部通过才保存。`gpt-split.py` 复验完整清单及每张表，只计算几何；不打包执行配置或写入器。`gpt-write.sh` 原型不处理 F2FS，按路径查挂载会漏掉 dm 别名，若备份表已变而主表未变，其恢复条件也不成立。**不在手机上运行。**
+
+**改表前的必要条件**：机主逐项授权、明确变砖及数据丢失风险；具备可验证的数据恢复方案和断电恢复演练。主备 GPT 必须在 Mac 留存并有独立副本；原定 `rawdump` 副本同盘且会与 ESP 冲突，不能代替独立备份，写它本身也须另行确认。GPT 不保存文件内容或加密密钥；原始分区级恢复还需匹配的 `userdata` 与 `metadata` 备份。改表后必须先验证 Flyme 和原有数据，才考虑写 macOS 根卷。
+
+**剩余风险**：中高。不能保证改表失败后 fastboot 可用；没有已验证的救砖和回退方案，不推进写入。
 
 ## 2. 解锁本身（已发生）
 
@@ -63,7 +53,7 @@ Flyme 数据靠备份恢复；**明确接受改 GPT 的变砖风险**。没选�
 ## 3. 红线分区（会彻底变砖，理论上不会由本项目触发）
 
 `boot_a`、`vendor_boot*`、`dtbo*`、`init_boot*`、`super`、`metadata`、`userdata`、`modem*`、`xbl*`、`abl`、`tz`、`persist`、
-`fsc`/`fsg`、`modemst*`、`misc`、`recovery*`。本项目**永不写**这些分区，所有文档和 `AGENTS.md` 都把它们列为禁止项，
+`fsc`/`fsg`、`modemst*`、`recovery_b`。本项目**不写**这些分区（`misc` 和 `recovery_a` 只在机主逐轮批准的 TWRP 会话里写，会后恢复），所有文档和 `AGENTS.md` 都把它们列为禁止项，
 `docs/FLASHING.md` 的每条写命令都要单独确认。
 
 **后果**：写错任何一个都可能让 Flyme 起不来或丢 IMEI；`modemst*`/`fsc`/`fsg` 损坏后射频校准丢失，只能返厂。
@@ -74,7 +64,7 @@ Flyme 数据靠备份恢复；**明确接受改 GPT 的变砖风险**。没选�
 
 **问题**：leluo123 记录「slot b 不可靠，刷完必须 `--set-active=a`」；魅族 20 / 魅族 21 的 UniXNU 移植一直把 `boot_b` 当测试槽用，成功。
 
-**后果**：最坏是槽 b 启动失败、黑屏或重启循环；ABL 的 7 次重试计数耗尽后**自动掉回 fastboot**（魅族 20 实测），然后 `--set-active=a` 回 Flyme。
+**后果**：槽 b 可能启动失败、黑屏或重启循环。计数耗尽后自动回 fastboot 是魅族 20 的记录，不能当作本机恢复保证。
 
 **E4 实测（2026-12-30）**：E1 时槽 b 带的 `unbootable:yes` 在刷 `boot_b` 时被 ABL 清掉；ABL 正常启动了槽 b；固件死循环后
 长按电源 + 音量下 + 电源能回 fastboot；`--set-active=a` 后回 Flyme。retry-count 7 → 5（一次启动 + 一次进 fastboot）。
@@ -151,7 +141,7 @@ leluo123：电量不到 25% 刷机会黑屏（要 3.70V 才拉得起来）。本
 
 ## 11. 看门狗
 
-`disable_gunyah_watchdog = true` 必须设；内核参数带 `autoreset=<秒>`，到时自己回 fastboot。固件本身没有自动复位——固件卡住要长按电源。
+`disable_gunyah_watchdog = true` 必须设；内核参数 `autoreset=<秒>` 仅对 panic 路径有效，不保证回到 fastboot。固件卡住或内核等待根卷时不会自动结束（启动 7）。只有在未进行写盘的启动测试中才用长按电源结束。
 
 ## 12. macOS 本身能不能起来
 
@@ -168,13 +158,13 @@ Wi-Fi（WCN7850）、电源音频。每一步都可能在真机上卡住。**同
 ## 14. 开机密钥 / 设备身份
 
 macOS 的「设备身份」由平台种子（从 chipid 推算）和 ADT 里的 chip-id 决定。本项目不公开 chipid 和种子（CI secret / 本地环境变量）。
-种子错了不会变砖，只是 macOS 认为这不是「同一台 Mac」，可能触发重新设置。
+种子不一致可能改变 macOS 识别到的设备身份并触发重新设置；不靠更换种子来恢复系统。
 
 ## 风险总表
 
 | # | 风险 | 最坏后果 | 危及 Flyme？ | 等级 |
 |---|---|---|---|---|
-| 1 | 持久存储：路线 A 要改 GPT、重格式化 userdata（机主 2026-12-31 已选） | 改表写错 = 变砖（无 9008 救砖则不可恢复）；Flyme 数据清空需恢复 | **是**（仅改表那一步） | 中高 |
+| 1 | 持久存储：路线 A 仍在验证，未批准写入 | 错误缩容或改表可能导致数据丢失、无法引导；没有验证过的 9008 恢复路径 | **是** | 中高 |
 | 2 | 解锁（第三方途径，**2026-12-30 已完成**） | 数据清空 / 硬砖 / 封机 | **是** | 已承担 |
 | 3 | 误写红线分区 | 变砖 / 丢 IMEI | **是** | 极低（流程规避） |
 | 4 | 槽 b 不可靠 | 黑屏重启循环 | 否 | 低（E4 实测可用） |

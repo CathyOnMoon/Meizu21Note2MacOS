@@ -9,7 +9,7 @@
   2026-12-30 E1 实测是 `no`（锁定），机主当天解锁后 E1b 复核为 `yes`。**每次刷写前仍然逐次检查，不以历史结果为准**
   （解锁途径见 `PITFALLS.md` 第 28 条）。
 - 电量 **≥ 50%**（E1 实测 4352 mV，远高于门槛），用原装线直连电脑。
-- Flyme 自带备份已做，重要数据已导出；官方 Flyme 完整包已下载备用（救砖用）。
+- 确认 Flyme 自带备份是最新的，重要数据已导出并能恢复。已下载的原厂完整包仅是同版本 OTA，不提供 9008 救砖能力。
 - 电脑：macOS，`fastboot`（`brew install --cask android-platform-tools`），Python ≥ 3.11。
 - 镜像：`images/boot.img`（大小和哈希以 `images/SHA256SUMS` 为准；启动 1 用的是 CI run 52681280841 的 1,286,144 字节版本，
   启动 2 起换成去掉 `PmicDxeLa` 的修复版）、`images/esp.img`（256 MiB，阶段 2 起才有），`images/SHA256SUMS` 核对无误。镜像只对应**你这台手机**（含平台种子），不要给别人用。
@@ -79,7 +79,7 @@ fastboot reboot
 确认回到 Flyme。
 
 失败表现与含义：
-- 黑屏、几秒后自己回 fastboot / 重启循环：固件在 SEC 就挂了。等 ABL 的 7 次重试耗尽自动回 fastboot，或长按电源。
+- 黑屏、几秒后自己回 fastboot / 重启循环：可能在早期就停止。不要等待重试耗尽；在未写盘的启动测试中，长按电源后用组合键回 fastboot。
 - 屏幕亮但没文字：显示 PCD 或帧缓冲地址不对。
 - 有 UEFI 文字但没菜单：看最后几行日志（UFS / FAT 相关即 ESP 问题）。
 - 菜单出现并写着 `no boot entry found`：正常，没放载荷。页脚有 `[Bds] Connect ConIn failed – Not Found!!!` 只是按键输入没接上（`PITFALLS.md` 第 37 条），不影响倒计时自动进默认项。
@@ -113,7 +113,7 @@ fastboot reboot
    Open / Read 全部 Success（136 MiB，一两秒）、`handing off 0 stage1 text(s) to loader`。然后 DarwinBoot：绿色进度块和它的加载日志。
 3. 内核阶段条：内核入口处一条**蓝色**横条，开 MMU 前一条**品红**横条（都在绿色块的下方，各占 1/16 屏）。蓝条 = 内核真的开始跑了；品红条 = 走到了开 MMU。
 4. 之后黑屏或停在最后的画面：阶段 2 的内核没有显示驱动，是「盲跑」。能看到的只有恐慌屏（panic 时内核自己往帧缓冲上画字）。
-5. `autoreset=180`：内核起来 180 秒后自己复位 → ABL 再启动槽 b → 固件 → 菜单 → 再来一遍。**不要让它循环**：第一次测试到 3 分钟左右就长按电源结束。
+5. `autoreset=180` 仅作用于 panic 路径。内核等待根卷时不会自行复位（启动 7），也不能保证自动回 fastboot。**启动测试须全程有人看护**，3 分钟内结束，若卡住或发热提早结束；仅限未在写盘的启动测试。
 
 **加载器在跳转前拒绝时的样子**：第 2 步之后菜单重绘，页脚 `timeout -1 ms`、`Select an entry`，中间一行 **`'macOS 27.3 (Meizu 21 Note)' returned: <状态>`**，
 倒计时不再走，手机就停在菜单上（不循环，可以慢慢拍照；看完组合键回 fastboot）。这是无害路径——内核没有运行，什么都没写。
@@ -134,40 +134,72 @@ DarwinBoot 自己的那一行 `DARWINBOOT: …` 在清屏前一闪而过，拍�
 
 | 情况 | 处理 |
 |---|---|
-| 想回 Flyme | fastboot 下 `fastboot --set-active=a` 然后 `fastboot reboot`。`boot_a` 从未被改过，Flyme 原样。 |
-| 卡在某一步不动 | 长按电源 10–15 秒强制重启；要进 fastboot 就再按住音量下 + 电源。 |
-| 黑屏不充电、电脑不识别 | 接电脑等 10 分钟（可能进了充电模式）；再不行按住音量下 + 电源 15 秒。 |
-| 槽 b 怎么都起不来 | 不用管：`--set-active=a` 即可，槽 b 的内容只是个 1 MiB 的镜像。 |
-| 极端：fastboot 都进不去 | 用官方 Flyme 完整包走官方救砖流程。本项目没碰过任何引导链分区，这种情况理论上不会由本项目造成。 |
+| 想回 Flyme | 先查当前槽位和槽 a 状态。已在可启动的 a 时只需单独确认重启；若在 b，先按规则确认切回 a，再另行确认重启。让 Flyme 正常开机一次。 |
+| 固件启动卡住，未在写盘 | 长按电源 10–15 秒强制重启；要进 fastboot 就再按住音量下 + 电源。写盘中断、主备表不一致时不适用，保留现场、不要重启。 |
+| 黑屏不充电、电脑不识别 | 停止测试，确认温度和供电正常后再尝试组合键。 |
+| 槽 b 起不来 | 本机验证过组合键回 fastboot；不依赖重试次数耗尽自动回退。切回 a 不能修复共享分区或恢复数据。 |
+| fastboot 都进不去 | 停止操作，走厂商维修渠道。Flyme 完整包是 OTA，不是 9008 线刷包；本机没有验证过失去 fastboot 后的恢复路径。 |
 
 ## 5. 不要做的事
 
 - 不要 `fastboot erase` / `fastboot format` 任何分区。
 - 不要 `fastboot flash` 下列任何名字：`boot_a`、`vendor_boot`、`dtbo`、`init_boot`、`super`、`metadata`、`userdata`、
-  `modem*`、`xbl*`、`abl`、`tz`、`persist`、`fsc`、`fsg`、`modemst*`、`misc`、`recovery*`。
+  `modem*`、`xbl*`、`abl`、`tz`、`persist`、`fsc`/`fsg`、`modemst*`、`recovery_b`。
+- `misc` 和 `recovery_a` 只在机主逐轮批准的 TWRP 会话里写（第 8 节），会后必须刷回原厂 `recovery_a` 并清零 `misc`。
 - 不要用 `fastboot boot`：本机 E3 实测返回 `unknown command`，不用再试。
-- 例外（路线 A，机主 2026-12-31 选定的方向；执行时每一条单独一轮确认）：`boot_b`（本来就在白名单）临时放原厂 boot.img，`recovery_b` 放 TWRP
-  （原厂 recovery.img 留着刷回）。`recovery_a` 和上面其余分区仍然不许动。
+- 路线 A 仍是可行性研究，不是白名单例外。`recovery_b`、GPT、`userdata` 的任何例外都要先由机主另行决定。第三方包里的 `misc.bin` 只在批准的 TWRP 会话中使用，用前先核对内容（E13：`boot-recovery` + 全零，8,192 字节，`837cb829…`）。
 - 不要在 ESP（rawdump）里放 `dtb` 文件。
-- 不要把带种子/序列号的镜像或 `getvar` 原始输出发给别人或提交到仓库。
+- 不要把带种子/序列号的镜像、`getvar` 原始输出、GPT 备份或预览发给别人或提交到仓库。
 
-## 6. 阶段 3 路线 A：在槽 b 起 TWRP（待执行；每条写命令单独一轮确认）
+## 6. 阶段 3 路线 A：先验证恢复条件和只读备份
 
-目的：拿到 root，把六个 LUN 的 GPT 原样读出来备份到 Mac（只读），再离线出拆分方案给机主看。镜像都不入库，放 `~/Projects/m2468/` 下：
-- 原厂 `boot.img`：`flyme-pkg/MEIZU21NOTE_IMAGE/images/`，100,663,296 字节 = boot 分区 96 MiB，sha256 `c3dcdbb2…`（`docs/evidence/e7-flyme-package-2026-12-31.txt`）
-- TWRP `twrp_Meizu21Note.img`：104,857,600 字节 = recovery 分区 100 MiB，sha256 `478fb108…`
-- 原厂 `recovery.img`（同目录，104,857,600 字节，sha256 `ea6bba56…`）：之后把 `recovery_b` 刷回原样用
+**未执行槽 b recovery 测试。** 原厂 `boot.img` 96 MiB（`c3dcdbb2…`）、原厂 `recovery.img` 100 MiB（`ea6bba56…`）和第三方 TWRP 100 MiB（`478fb108…`）的大小与 E1 相符。原厂包与槽 a 启动元数据匹配，不代表是槽 b 的原始副本，也不保证 ABL 接受未签名的 TWRP。见 `docs/evidence/e7-flyme-package-2026-12-31.txt`。
 
-| 步骤 | 命令 | 写什么 | 能坏什么 |
-|---|---|---|---|
-| 进 fastboot | `adb reboot bootloader`（或关机后音量下 + 电源） | 不写 | — |
-| 预检 | `fastboot getvar unlocked` / `current-slot` / `partition-size:boot_b` / `partition-size:recovery_b` | 不写 | — |
-| 1 | `fastboot flash boot_b boot.img` | boot_b 整个分区（96 MiB）：本移植的 UEFI 换成原厂内核 | 槽 a 不受影响；UEFI 可随时从 CI / 本地构建刷回 |
-| 2 | `fastboot flash recovery_b twrp_Meizu21Note.img` | recovery_b 整个分区（100 MiB）：TWRP | recovery_a 不动；原厂 recovery.img 在手 |
-| 3 | `fastboot --set-active=b` | 槽位标记（ABL 的元数据） | 槽 a 的内容不变，随时 `--set-active=a` 回去 |
-| 4 | ABL fastboot 菜单选 Recovery mode（音量键选、电源键确认；不写 misc） | 不写 | 起不来就长按电源回 fastboot |
-| 5 | TWRP 里经 root adb：`python3 scripts/gpt-dump.py --main sda --out out/gpt-dump` | 不写（只读 dd） | — |
-| 回 Flyme | `fastboot --set-active=a` → `fastboot reboot` | 槽位标记 | — |
+**本机 E8（2026-12-31）**：引导程序 fastboot 只显示 `FASTBOOT`，未见 Recovery 菜单，未测试其他入口。`getvar max-fetch-size` 不支持，未验证分区读回；`has-slot:recovery` 查询不支持，但 `recovery_a` / `recovery_b` 的独立容量和类型都能读出。Mac 客户端有 `fetch` 不等于设备支持。未刷写、未切槽，正常重启回 a。见 [E8](evidence/e8-fastboot-readiness-2026-12-31.txt)。
 
-第 4 步的菜单本机还没看过：如果 ABL 的 fastboot 界面没有菜单，停下告诉机主，由机主决定（例如让引导程序自己写 misc 的 `fastboot reboot recovery`，
-或者先正常启动槽 b 的 Flyme 再 `adb reboot recovery`），不要自己试别的命令。
+1. 机主在场、已保存工作、无系统更新或待重启任务后，单独确认是否重启进 fastboot。先**只查** `unlocked`、`current-slot`、槽 a 启动标记、`snapshot-update-status`、电量和分区容量。快照状态不是 `none`、读不出关键值或没有已确认的 Recovery 入口时停止；不试刷、不切槽、不写 `misc`。
+2. 两份 recovery 镜像均不带内核，槽 b 的 `boot_b` 当前是诊断镜像。原厂内核配 TWRP 只是候选方案。先核实镜像来源、槽 b 配套分区兼容性、现状备份与回退路径。第三方恢复环境有高权限，可能自行挂载分区或写日志；只读采集脚本不能保证恢复环境自身只读。未另行授权不得写 `recovery_b`。
+   **2027-01-01 实测**：TWRP 3.7.1_16 用 `boot_a` 的原厂内核从槽 a 正常启动（不需要槽 b，见第 8 节）；它把 `/metadata`（`sda21`）挂为读写存放自己的文件，`/data` 未挂载、未解密。
+3. **只有已处于可信、获准的 root TWRP 时**，才可从设备仓库运行 `python3 -I scripts/gpt-dump.py --main sda --out ../evidence/gpt-dump`。该命令不挂载、不推送、不写设备；仅连接机主的可信电脑。必须验证同一 UFS 控制器的 LUN 0–5、`userdata` 位置和六组主备 GPT。任一异常均停止，不能把不完整目录用作备份。
+   ✅ 2027-01-01 E14 已执行：`--adb /opt/homebrew/bin/adb --main sda --out ../evidence/gpt-snapshot-2027-01-01-e14`，六盘主备验证通过，与 E13 的手工导出逐字节一致。
+4. **离线**：`python3 -I scripts/gpt-split.py show --dump ../evidence/gpt-dump` 复核几何。`plan` 仅供比较；输出不附带写入器或 `plan.env`。校验清单能发现缺失或损坏，不是独立的身份认证。目录含原始 GPT，备份还含硬件序列号，均留在 Mac 私有目录。
+   ✅ 已对真实快照执行 `plan --size-gib 64`：`unixnu` LBA 107233024–124010239（条目 24），`userdata` 464.146 → 400.145 GiB，末尾余量 1,028,096 字节。`check-gpt-root.py --dump`：内容 PASS，几何因尚无 `unixnu` 被拒绝。
+
+**不能直接换一个 ESP 上的 EFI 应用就宣称全程只读。** E8 查到现有固件在进入应用前可能对校验失败的 GPT 副本尝试写回修复（`RISK.md` 第 1 条）。这不是本机发生过写回的证据；在离线排除这条路径前，不用现有固件做严格只读采集。
+
+**不运行 `gpt-write.sh`。** 它没有处理 F2FS，不能可靠排除活动的加密映射，且无法用完整新表或旧表的匹配条件恢复中途断电造成的混合状态。未验证文件系统缩容、独立备份、故障恢复和机主授权前，既不缩分区，也不格式化。
+
+## 7. 阶段 3：独立 GPT 诊断固件（不依赖 Recovery）
+
+**状态（2027-01-01）：这条路线已弃用，改走第 8 节的 TWRP 流程。** [E12 第二次上机](evidence/e12-gpt-probe-boot2-2027-01-01.txt)：修复版 `c4b35993…` 走到早期入口、六个 LUN 全部识别，停在 `V22`——我的严格校验拒绝了真机的 LU4 表（原因是高通 `last_parti` 结束标记，错误码没有显示）；停点路径请求关机却变成反复重启，机主用组合键回 fastboot。**`boot_b` 现为 `c4b35993…`，切 b 前必须重刷。** 以下保留为记录。
+
+**[E10 上机失败](evidence/e10-gpt-probe-boot1-2027-01-01.txt)：`boot_b` 留有 `b26581a1…`，不要再切到 b 启动它。** 该版移除标准分区发现，厂商 `PILDxe` 报读分区失败及 `Calling target panic`。机主已回到槽 a。`c7c2a128…` 和 `b26581a1…` 均不可再用于测试。下面是诊断流程的要求，不是对任何新版的刷写授权。启动 3 的回退副本为 `images/firmware-run5/boot.img`（1,232,896 字节，`aed1970a…`），需另行确认才可刷回；它不用于严格只读备份。见 [E9](evidence/e9-gpt-probe-host-2027-01-01.txt)。
+
+**[E11 新候选](evidence/e11-gpt-views-host-2027-01-01.txt)**：`images/gpt-probe-c4b35993c97d/boot.img`，847,872 字节。`V10` 查询 LU4，`V11` 表示为原厂组件发布只读视图。`V20`–`V27 STOP` 表示早期失败，记录编号和 LU 位图，不反复重启。`000-001` 表示进入诊断显示，`000-002` 为六盘齐全，`000-003` 为两次采集一致。实际录像必须在重启前就开始，不能只拍最后一屏。
+
+- 先确认机主在场、备份可用、另一台设备可离线录像、供电和温度正常。核实唯一设备、当前槽 a 已成功可启动、更新快照 `none`、当次 `unlocked:yes`、`boot_b` 容量和文件哈希。每一条重启、刷写和切槽命令都单独确认。只考虑对 `boot_b` 的临时替换和必要的槽位标记；不写 `rawdump`、`recovery*`、`misc`、GPT 或 `userdata`。
+- E11 早期先核实 LU4，两次验证分区表。只向原厂组件提供 `abl_a/b` 和 `featenabler_a/b` 的只读接口，取原始内容供原厂加载和验证，不导出这些分区的数据。只有具备预期厂商路径的 LU0–5 全部出现，且两次采集相同才导出 GPT。标准自动修表路径已移除，但闭源驱动、槽位元数据和启动行为不是全局写保护。不要把诊断镜像当作备份完成的证据。
+- 开机前开始录制整屏，保持二维码四周完整、对焦清晰，尽量录满两轮。页码为 `当前页-总页数`，红字 `E编号-详情` 表示停止。`E02` 为 LUN 不齐，详情为十进制位图；`E03` 为设备身份或几何异常；`E11`–`E16` 为采集错误，详情为 LU 号。记录错误码即可，不反复重启。
+- 诊断入口设置约 100 秒的显示计时，结束请求关机，**不是自动回槽**。计时器不能处理入口前或驱动里的卡死。全程看护；启动测试发热、卡住或接近 3 分钟时长按电源结束，随后音量下 + 电源进 fastboot。测试结束先逐条确认回 a、正常启动并复查。恢复 `boot_b` 的原 UEFI 如有需要也须另行确认。
+- 录像包含私有磁盘标识，只用本机原文件，不发送到聊天、网站或公开仓库。Mac 端 `python3 -I scripts/gpt_uefi.py --video <绝对路径> --out ../evidence/gpt-uefi-<新编号>`。全量通过后，用 `gpt-split.py show --dump <目录>` 核实，再离线预览。槽位元数据可能已变化，不能直接把历史备份写回。
+- `python3 -I scripts/check-gpt-root.py` 只检查 SHNGROOT 内容与容量预算。`--dump` 只接受真实采集格式，不接受预览。不能把默认指向 Flyme `userdata` 的上游命令用于本机；尚无可刷目标。
+
+## 8. TWRP 会话（2027-01-01 E13/E14 实测；上游 UniXNU 的做法）
+
+TWRP 从**槽 a** 启动，内核用 `boot_a` 的原厂内核，不切槽。写入只有两条，逐条确认，会后都要恢复。手机先关机 → 音量下 + 电源进 fastboot。
+
+| 步骤 | 命令 | 说明 |
+|---|---|---|
+| 预检 | 只读 `getvar` | `unlocked: yes`、`current-slot: a`、**`slot-successful:a: yes`**（这样即使 TWRP 启动失败反复重启，也不消耗槽 a 的重试计数）、`snapshot-update-status: none`、电量；四个镜像按大小和 SHA-256 核对 |
+| ① | ⚠️ `fastboot flash recovery_a ~/Downloads/魅族21Note-TWRP刷入工具/twrp_Meizu21Note.img` | 104,857,600 字节，`478fb108…`，= 分区大小。正常开机不读 `recovery_a` |
+| ② | ⚠️ `fastboot flash misc <同目录>/misc.bin` | 8,192 字节，`837cb829…`，`boot-recovery` + 全零。临时命令字段 |
+| ③ | ⚠️ `fastboot reboot` | 进 TWRP 3.7.1_16-Meizu_21Note。解密密码框点取消，不要格式化 |
+| 工作 | `adb`（状态 `recovery`，uid 0） | 只读：`scripts/gpt-dump.py`、`dd if=`。TWRP 自己会把 `/metadata` 挂为读写；`/data` 不会自动挂载 |
+| ④ | ⚠️ `adb reboot bootloader` | 回 fastboot（`adb reboot` 不清 misc 里的命令） |
+| ⑤ | ⚠️ `fastboot flash recovery_a ~/Projects/m2468/flyme-pkg/MEIZU21NOTE_IMAGE/images/recovery.img` | 原厂 recovery，104,857,600 字节，`ea6bba56…` |
+| ⑥ | ⚠️ `fastboot flash misc <8 KiB 全零镜像>` | `9f1dcbc3…`，清除命令 |
+| ⑦ | ⚠️ `fastboot reboot` → 核对 Flyme | `sys.boot_completed=1`、`ro.boot.slot_suffix=_a`，等它完全开机 |
+
+出问题时：TWRP 起不来或反复进 recovery → 长按电源 10–15 秒，音量下 + 电源回 fastboot，执行 ⑤⑥。每次 fastboot 写入前客户端会先打印一行 `Fetching super … FAILED`（本机不支持 fetch），与写入无关，看 `Writing '…' OKAY`。
+
+本机实测数据：TWRP 把 `sys.boot_completed` 也设为 1（上游 `twrp.sh` 用它判断「不在 Android」，在这台 TWRP 上会停）；adb 状态是 `recovery`；自带的 `sgdisk` 不支持 `-v`。

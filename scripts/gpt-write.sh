@@ -1,16 +1,8 @@
 #!/system/bin/sh
 # SPDX-License-Identifier: BSD-2-Clause-Patent
-# Write the GPT bundle of scripts/gpt-split.py to the phone's LUN 0 from a root recovery (TWRP). Adapted from UniXNU's
-# scripts/dual_sys/twrp.sh without its F2FS steps: Flyme's kernel cannot shrink f2fs, so userdata is left as it is and
-# formatted again by Flyme afterwards. Run only from the bundle, pushed to recovery RAM (/tmp):
-#
-#   sh gpt-write.sh check                     reads both GPT copies and compares them with the dump; writes nothing
-#   sh gpt-write.sh apply "<CONFIRM>"         backup GPT first, read back, then the primary GPT, read back
-#   sh gpt-write.sh restore "<CONFIRM>"       the way back: compares with the bundle's "after" images and writes the
-#                                             original regions back (backup first, then primary)
-#
-# CONFIRM is printed by gpt-split.py and stored in plan.env ("<serial> unixnu <bytes>"). Every step stops on the first
-# mismatch and says what to do; nothing is retried or rolled back automatically. Keep recovery running after a STOP.
+# Historical GPT-only prototype, NOT a device procedure. The offline preview no longer ships this file or plan.env.
+# This does not check or shrink F2FS, detect all live mappings, or recover a mixed primary/backup after interruption.
+# Even the comparison writes temporary readback files. A GPT backup cannot restore encrypted user data.
 set -eu
 cd "$(dirname "$0")"
 
@@ -58,10 +50,10 @@ case "${1:-check}" in
         exit 0
         ;;
     apply|restore)
-        [ "${2:-}" = "$CONFIRM" ] || stop "explicit confirmation required: $1 \"$CONFIRM\""
+        [ -n "${CONFIRM:-}" ] && [ "${2:-}" = "$CONFIRM" ] || stop 'missing or incorrect private confirmation'
         [ ! -e started ] || stop 'a write already started in this bundle; inspect the stage file before anything else'
         ;;
-    *) stop "usage: sh gpt-write.sh check | apply \"$CONFIRM\" | restore \"$CONFIRM\"" ;;
+    *) stop 'unknown mode' ;;
 esac
 
 if [ "$1" = apply ]; then

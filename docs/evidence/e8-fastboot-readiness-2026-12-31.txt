@@ -1,0 +1,62 @@
+E8 - Meizu 21 Note (m2468), 2026-12-31, UTC+08:00. Route A readiness, not a recovery boot.
+Device repo HEAD abf606510f128da659b8bffaf5d5b275bf738610; host-only backup changes in the work tree.
+The phone was already in fastboot. No flash, slot change, erase, partition readback or GPT operation.
+The only command changing the phone's state was a separately confirmed normal reboot.
+
+17:00:34 - fastboot 37.0.3, one USB device matching the private E1 inventory (identifier omitted).
+Individual fastboot getvar results, cross-checked with an allowlist from getvar all:
+  is-userspace no, kernel uefi, fastboot-reason key, unlocked yes, slot-count 2, current-slot a
+  snapshot-update-status none, battery-soc-ok yes, battery-voltage 4386 mV (4384 on cross-check)
+  battery-level unsupported. The voltage and soc-ok flag are not a percentage measurement.
+  slot     successful   unbootable   retry-count
+  a        yes          no           6
+  b        no           no           6
+  logical-block-size 4096 bytes (fastboot report, not a per-LUN measurement), max-download-size 805306368
+  partition-size (bytes):
+    boot_a/b        100663296    96 MiB
+    recovery_a/b    104857600   100 MiB
+    vendor_boot_b   100663296    96 MiB
+    init_boot_b       8388608     8 MiB
+    dtbo_b           25165824    24 MiB (the OTA dtbo.img is 12 MiB)
+    vbmeta_b            65536    64 KiB
+    vbmeta_system_b     65536    64 KiB
+    rawdump         268435456   256 MiB
+    userdata     498373046272
+
+  has-slot:boot yes. has-slot:recovery and max-fetch-size unsupported in individual queries and not listed
+  in getvar all. Both recovery_a and recovery_b have explicit raw type and size entries. This is not a readback
+  of their contents. The host client's fetch command does not establish bootloader support; no fetch attempted.
+
+Decision: the visible screen showed only FASTBOOT, no Recovery menu or selection prompt. That observation does
+not rule out a separate key sequence. No original recovery_b backup was identified in the checked local project
+backup, images or evidence folders. The recovered OTA image is not proof of the original contents of slot b.
+Host recheck of SHA-256 against E4/E6/E7: UEFI boot 3 aed1970a..., TWRP 478fb108..., OTA boot c3dcdbb2...,
+OTA recovery ea6bba56... all match. None sent to the phone. No recovery or misc command attempted.
+
+17:07:08 - rechecked USB identity, is-userspace no, current-slot a, slot-successful:a yes, slot-unbootable:a no,
+  snapshot-update-status none, battery-soc-ok yes, boot_a size 0x6000000, unlocked yes. fastboot reboot: OKAY.
+  No --set-active needed. ADB first returned slot _a before sys.boot_completed was set.
+17:07:46 - same phone in Flyme, ro.product.device Meizu21Note, slot suffix _a, incremental 1764665171,
+  sys.boot_completed=1 observed, battery 100/100, 4485 mV, 29.0 C. No new kernel or recovery test.
+
+Open: a verified read-only acquisition path and a recovery plan. No physical GPT backup has been collected.
+
+Host-only follow-up: could the existing UEFI export a snapshot through the display?
+  UniXNU 58fd80fd, package/UniXNUPkg/Library/UniXNULib/Menu.c:110-154 and Boot.c:164-202: the timer can select
+  the default entry, and the EFI path calls LoadImage / StartImage. No standalone diagnostic image has been tested.
+  uefi-m2468 b20169d, Platforms/Meizu/m2468Pkg/Include/DXE.inc:47-52 includes PartitionDxe, DiskIoDxe, Fat and
+  the Qualcomm UFSDxe. Silicon/Silicium/SiliciumPkg/SiliciumPkg.dsc.inc:257 binds MdeModulePkg/Library/GptLib.
+  Mu Basecore cfb93724, MdeModulePkg/Universal/Disk/PartitionDxe/Gpt.c:146-184: if only one GPT copy validates,
+  the driver can try to restore the other. MdeModulePkg/Library/GptLib/Gpt.c:164-174,331-366: read failure can
+  invalidate a copy and the restore path calls DiskIo->WriteDisk. This can precede an application on the FAT volume.
+  There is no evidence of an actual repair on this phone. Emulated NVRAM alone does not ensure read-only UFS.
+  Do not use the current firmware as a write blocker. Visibility and identification of all six physical LUNs are
+  unknown. A different data source also needs its own identity checks, not fabricated Linux sysfs paths.
+
+  Mac simulation only (no actual phone data): scripts/test-gpt-split.py fixture, 6 disks with 128 slots each,
+  4096-byte sectors, synthetic used counts 23/5/5/3/78/5. Concatenated primary + backup regions: 270336 bytes.
+  SHA256(raw) followed by zlib(raw): 6872 bytes for this run. Split into 512-byte chunks with Base64 and SIM
+  sequence headers. CoreImage generated QR images; Vision read them on synthetic 632x1390 images rotated 180 degrees.
+  Reverse order, first frame withheld then supplied, one duplicate: 14/14 chunks, byte comparison, SHA-256 and six
+  UniXNU gpt.GPT checks passed. This is not the UniXNU OneSend protocol or a camera test. Size and reliability on
+  real media are unknown. A real recording of raw GPTs would contain private identifiers and must stay local.

@@ -1,0 +1,40 @@
+E11 - m2468 read-only firmware partition views, host validation only, 2027-01-01.
+Device HEAD abf606510f128da659b8bffaf5d5b275bf738610 plus LOCAL WORKING TREE. At validation the SHA-256 of
+the sorted 'sha256  relative-path\n' list of 19 files in firmware/gpt-probe/* and scripts/*gpt* was
+454e70abdc4d518f4627eb8d4b523bb634e2b5ec55270e18e36a21ab770f7bf7. No device operation in this check.
+
+E10 showed a PIL partition read failure before any demonstrated BDS entry. Keep the vendor components, auto-load
+configuration and verification intact. Do not restore the normal PartitionDxe (can repair GPTs). Use the original
+vendor LU4 path, read its conventional GPT twice, check the header/entry CRCs and compare both captures. Derive four
+bounded child handles for abl_a/b (1 MiB each) and featenabler_a/b (128 KiB each), per E1 and E6, only if present,
+unambiguous and permitted by the partition attributes. Check the ABL type against uefipil.cfg; do not replace it.
+Match Mu Basecore cfb93724 MdeModulePkg/Universal/Disk/PartitionDxe/Gpt.c:233-289 and Partition.c:1197-1278 for the
+HD device path, raw GPT PartitionInfo and native type marker. BootViews.c backs synchronous BlockIo and DiskIo
+reads with aligned, bounded reads of the original partition. Writes are rejected. No reset or flush is forwarded.
+No firmware partition content is copied into the QR export. No synthetic device identity or replacement loader.
+The original vendor drivers are opaque. The host tests cannot prove their behavior or that this is sufficient for PIL.
+
+Build (as E9): python3 -I -B scripts/build-gpt-probe.py --lab LAB, isolated output probe-munokx0o.
+  boot.img 847872 bytes v4 SHA-256 c4b35993c97d2824491a5b810412ae83a3ad9c5a405998947dd226b097b9f86f
+  FD 3145728 bytes SHA-256 800559958f67e8ab115f0d4cadb49e33943b1a07907ffc6c634d6cd4122e9c87
+  M2468GptProbe.efi SHA-256 085566262c51db077eb2117edd72f66d2dd8e6c06ef0525597e085248294737e
+  Local images/gpt-probe-c4b35993c97d contains the checked candidate, verified.json and SOURCE-SHA256SUMS.
+  87 firmware records, 75 apriori entries. One-based order: 35 UFSDxe, 39 M2468GptProbe (publish the views),
+  40 FeatureEnablerDxe, 41 PILProxyDxe, 42 PILDxe. The collector itself still runs only at BDS.
+  Verified the pinned UFSDxe, PILDxe, PILProxyDxe, FeatureEnablerDxe, TzDxeLA and uefipil.cfg bytes occur once
+  in both the decompressed boot-3 volume and this volume. Same 336-byte BootShim. Checked the embedded new EFI,
+  no generic disk/partition/FAT, no normal BDS, no USB mass storage. Boot-3 fallback on the Mac: aed1970a....
+
+Testing: python3 -I -B scripts/test-gpt-probe.py --lab LAB. ASan/UBSan. Simulated UFS and vendor requests;
+no hardware, no vendor binary execution. Normal run called InstallProbe and exercised all four views including
+end-of-partition and unaligned reads. Rejected out-of-range, changed-media, reset, flush and write requests; the
+parent has no write/flush/reset function. Nine early failure cases: wrong LU, bad backup, changed data between
+reads, forbidden attribute, size, duplicate label, wrong ABL type, missing label, partial publication. The twelve
+BDS faults from E9 still stopped without frames. The corrected Mu QR library produced 56 frames in this run;
+rotated and scaled H.264 -> Swift Vision -> local decoder -> all 12 synthetic GPT regions matched byte for byte.
+Three Python suites passed: split 13, uefi 12 and root 13. Swift 6 typecheck and strict host C syntax checks passed.
+
+Screen: V10 before discovery, V11 after publication; early STOP V20-27 with LU mask. BDS progress 000-001
+(GOP), 000-002 (six LUs), 000-003 (matching captures). A timer requests shutdown, not a slot switch. A hang may
+prevent it. Supervision, prior independent confirmations and manual fastboot recovery remain mandatory.
+No actual GPT or authorization to repartition or write a root image is provided by this host test.

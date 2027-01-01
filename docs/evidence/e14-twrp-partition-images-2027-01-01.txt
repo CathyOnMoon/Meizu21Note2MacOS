@@ -1,0 +1,35 @@
+E14 - m2468 second TWRP session: canonical GPT snapshot and raw partition images, 2027-01-01 11:58-12:08.
+Device HEAD abf606510f128da659b8bffaf5d5b275bf738610 plus LOCAL WORKING TREE. Same images and per-command
+confirmations as E13: recovery_a = TWRP 478fb108..., misc = "boot-recovery" 837cb829...; afterwards stock
+recovery ea6bba56... and misc-zero 9f1dcbc3.... Private logs: evidence/e14-twrp-2027-01-01-QiDWVnRb/.
+
+Session
+  precheck 11:58:29: one phone, USB identity match, unlocked yes, slot a successful yes / unbootable no,
+    snapshot none, battery 4406 mV, recovery_a 0x6400000, misc 0x100000.
+  fastboot flash recovery_a (TWRP)        OKAY, 102400 KB
+  fastboot flash misc (boot-recovery)     OKAY, 8 KB
+  fastboot reboot; TWRP 3.7.1_16-Meizu_21Note, root adb (state recovery). TWRP mounted /metadata (sda21)
+    read-write for its own files; /data (sda23) was not mounted or decrypted.
+  python3 -I -B scripts/gpt-dump.py --adb /opt/homebrew/bin/adb --main sda --out ../evidence/gpt-snapshot-2027-01-01-e14
+    sda (LUN 0) 124010496 LBAs, 23 partitions; sdb 5120/5; sdc 5120/5; sdd 8192/3; sde 1048576/78; sdf 8192/5.
+    "Verified both GPT copies on all six LUNs." 22 files (21 + SHA256SUMS). Its GPT regions equal the E13
+    import byte for byte (five files compared by SHA-256, entry lists identical): the tables did not change
+    between the two sessions.
+  Read-only raw images over adb exec-out "dd if=... bs=4194304 2>/dev/null", each length-checked against
+    blockdev: LUN 1, 2, 3 and 5 whole (sdb, sdc, sdd, sdf); every LUN 0 partition except super, rawdump and
+    userdata (19); every LUN 4 partition except vm-bootsys_a, vm-bootsys_b, logdump, vm-data and vm-persist (73).
+    97 images, 2466.8 MiB in 114 s, evidence/e14-parts-2027-01-01-QiDWVnRb/ with MANIFEST.txt (SHA-256, bytes,
+    LUN, name, device); all 97 hashes re-verified on the Mac.
+  Cross-checks against known images: lun4-boot_a = OTA boot.img (c3dcdbb2...), lun4-init_boot_a = OTA
+    init_boot.img (a9aa3ab7...), lun4-vendor_boot_a = OTA vendor_boot.img (e678f134...), the first 12 MiB of
+    lun4-dtbo_a = OTA dtbo.img (a7536956...; the partition is 24 MiB), lun4-recovery_a = the TWRP image
+    (478fb108..., as flashed for this session), the first 847872 bytes of lun4-boot_b = the E11 diagnostic
+    (c4b35993...).
+  Return: adb reboot bootloader 12:06:53 (guard 12:06:58: slot a still successful yes); fastboot flash
+    recovery_a (stock) OKAY; fastboot flash misc (zero) OKAY; fastboot reboot. Flyme sys.boot_completed=1 at
+    12:08:06, slot _a, verifiedbootstate orange, battery 100 %, 20 C.
+
+The images contain EFS data (IMEI), device identity and unlock flags: they stay on the owner's Mac. They
+are a stock for fastboot-level restores of the listed partitions, not an EDL package; super, userdata and the
+five excluded LUN 4 partitions are not in it. Nothing was written to GPT or userdata; recovery_a and misc are
+back to their stock state (recovery) and cleared (misc).

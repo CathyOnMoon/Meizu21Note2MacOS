@@ -1,0 +1,59 @@
+E9 - m2468 GPT diagnostic and macOS root preflight. Host only, 2026-12-31 evening to 2027-01-01 (UTC+08).
+Device base abf606510f128da659b8bffaf5d5b275bf738610 plus LOCAL WORKING TREE, not a published revision.
+At validation, SHA-256 of the sorted 'sha256  relative-path\n' list for firmware/gpt-probe/* and scripts/*gpt*
+(17 regular files) = 207bcb8cb47c3faa43fa8210e93dcec7a453eba71242efb23a46fe4ee4791a05.
+No phone access during the build or tests. This does not record a physical backup or a successful device boot.
+
+1. Isolated build on macOS arm64, Xcode 27.3, Python 3.12, Homebrew LLVM/LLD 23.1.8
+   Pinned checkout roots in a new private LAB outside the project: UniXNU 58fd80fd, uefi-m2468 b20169d,
+   mu_basecore cfb93724 with pinned build dependencies, sm8550 e595ea04. Checked the firmware gitlinks,
+   including Binaries 036ba9f7 (mars) and Common/Mu b8d46c71. Used the board's hash-checked FdtBlob.
+   python3 -I -B scripts/build-gpt-probe.py --lab LAB
+   The builder stages a separate board profile under Platforms/Meizu/m2468Pkg in the lab. It runs UniXNU
+   defconfig/status/tree/build firmware/bootimg with an isolated output and the 5-byte placeholder ramdisk.
+   No production DSC/FDF edit. No IP address, USB service or phone filesystem needed by the reader.
+   First candidate c7c2a128... REJECTED: UBSan reported 'left shift of negative value -1' in mu_plus
+   MsGraphicsPkg/Library/QrEncoderLib/QrEncoderLib.c:208. The diagnostic-only copy uses an unsigned mask
+   and omits the duplicate unconditional assignment after the bounded store. The original library is unchanged.
+
+2. Corrected candidate (probe-4y6ayufe; private images/gpt-probe-b26581a12a4d, not in git)
+   boot.img 843776 bytes SHA-256 b26581a12a4d41c4480f3596e10addd2f0ae98baf7de821f3ddf1f9fe0002ba3
+   SILICIUM_UEFI.fd 3145728 bytes SHA-256 ff0babb393e1d3947f41b8eea35de87a6110f25cf4332ac9ebdb9d81e06bf471
+   Fallback boot-3 copy, images/firmware-run5/boot.img 1232896 bytes, SHA-256
+   aed1970aa94c7207f9d5c8112f87a0aed5ca3d69bc6e75c572d1f7e9c0fb6db5. Both v4, gzip, same 336-byte shim.
+   scripts/check-images.py: SHA256SUMS and FD match, 87 FV records, 75 apriori entries. M2468GptProbe is
+   the only new module and appears once in both. Removed the ordinary BDS, DiskIoDxe, PartitionDxe, Fat,
+   SdccDxe, USB mass storage, boot menu, DarwinBoot and UniXNU path. No PmicDxeLa or SpmiResetDxe.
+   The decompressed FV contains the exact linked M2468GptProbe.efi and the same pinned vendor UFS driver as
+   boot 3. Probe sources matched the staged inputs. The static_library_files.lst link input pointed to the
+   corrected QR library (the optimized map did not name that library). EnableLogFsSyncInRetail is off.
+   No storage write, flush, partition repair or variable write in the probe code. This is not proof of the
+   behavior of the opaque vendor drivers, ABL or slot bookkeeping. Do not assume globally write-protected media.
+
+3. Design and host check
+   Probe.c installs the PI BDS entry, accepts only known Qualcomm vendor LU device paths (QcomPkg.dec) and
+   nonremovable whole-disk Block I/O for LU0..5. It does not recursively connect arbitrary controllers. With
+   incomplete enumeration it stops. Capture.c bounds both GPT headers before reading only the two contiguous
+   regions (including the protective MBR); 512/4096-byte logical sectors, up to 256 entries of 128 bytes.
+   Two complete reads must match. The reserved bytes are preserved. No repair. A 100 s timer requests the same
+   shutdown service as boot 3 after display; a stalled driver may defeat the timer. Power off manually on a
+   hang, heating or within three minutes. Slot b remains selected until changed separately.
+   python3 -I -B scripts/test-gpt-probe.py --lab LAB
+   ASan + UBSan, actual C reader, mock service table with no storage write functions, actual staged Mu QR
+   encoder. 12 injected faults emitted no frames (absent, unknown, duplicate, extra, virtual, invalid alignment,
+   changed between passes, failed read, media ID change, bad header, backup corruption, protective MBR).
+   56 frames on the successful synthetic run, rotated, scaled to 632x1390 and encoded as H.264. The local Swift
+   AVFoundation/Vision reader and Python MZ1 decoder recovered 12/12 byte-identical regions. Not a camera test.
+   test-gpt-split.py: 13 tests; test-gpt-uefi.py: 12; test-gpt-root.py: 13. Swift 6 typecheck passed.
+   On real data the recording and all backups contain unique GPT identifiers: local only. The optical path
+   verifies consistency and topology, not hardware identity or provenance. A slot-b snapshot is point-in-time.
+
+4. python3 -I -B scripts/check-gpt-root.py (no --dump)
+   Content PASS: SHNGROOT v1, 17466130432 bytes, SHA-256
+   221d18c76ccd6bcc0ec9141508ef109a254783d029b04e3401993450440ccc7a; all three read-only windows match
+   profiles/os/macos-27.3-26C5035r/profile.toml. Manifest SHA-256 first 4064 bytes 8b92a6af..., full 4096 c807f8a9...
+   Provisional builder capacity 133143986176 bytes = 124 GiB, NOT 64 GiB and not a measured allocation.
+   Budget: image + 4 MiB guard + 1 GiB log + 32 GiB Data + 1052672 bytes overlay overhead = 52904857600 bytes.
+   A hypothetical 64 GiB allocation leaves 15814619136 bytes. A 20 GiB one is too small for persistent Data.
+   TARGET NOT READY. No measured existing unixnu partition, no kernel storage integration and no F2FS validation.
+   A preview is not a live target. Do not execute the upstream report's default write command for userdata.

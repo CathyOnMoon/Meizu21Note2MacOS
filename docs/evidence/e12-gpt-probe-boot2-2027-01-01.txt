@@ -1,0 +1,28 @@
+E12 - m2468 GPT probe, second device round (candidate c4b35993...), 2027-01-01 00:41-01:00.
+Device HEAD abf606510f128da659b8bffaf5d5b275bf738610 plus LOCAL WORKING TREE (E11). Every command was
+confirmed by the owner in its own round. Private logs and the owner's photo: evidence/e12-gpt-2027-01-01-gjutwlhp/.
+
+Precheck (one phone, USB identity match, unlocked yes, slot a successful and bootable, snapshot none, battery
+4370 mV, boot_a and boot_b 0x6000000, images c4b35993... and the boot-3 fallback aed1970a... verified by hash).
+  fastboot flash boot_b          00:44:05  OKAY, 847872 bytes; slot b reset to unbootable no, successful no, retry 7
+  fastboot --set-active=b        00:44:39  OKAY; current-slot b
+  fastboot reboot                00:46:18
+
+Observation: three lines on the panel (owner's photograph): "CPU Vectors region not present in cfg file !",
+"MZGPT V10: looking for LU4", "MZGPT V22 STOP, LU mask 63". The early entry ran, all six LU handles were found
+(mask 63 = LUs 0-5), and PublishBootViews stopped at reason 22: CaptureOne refused the real LU4 table. The
+CAPTURE_STATUS was not shown, so the failing check was unknown at this point. PILDxe was never reached and no
+QR frame was drawn. After the 10 s stall the STOP path's ResetSystem(EfiResetShutdown) did not switch the phone
+off: the owner saw repeated restarts and returned to fastboot with Volume Down + Power. Slot b retry-count went
+7 -> 6 only; slot a was untouched.
+
+Read-only check 00:51:43 (current-slot b, slot a successful yes / unbootable no, battery 4367 mV), then each
+confirmed separately: fastboot --set-active=a 00:58:57 OKAY (slot a successful no, retry 7 until Flyme boots
+once), fastboot reboot 00:59:29. Flyme: sys.boot_completed=1 at 01:00:13, slot_suffix _a, verifiedbootstate
+orange, battery 100 %, 18 C.
+
+Interpretation, confirmed by E13 the same day: every table check in firmware/gpt-probe/Capture.c is the same as
+in UniXNU scripts/dual_sys/gpt.py, and the vendor GPT of LUN 1-5 ends with a Qualcomm "last_parti" slot (zero
+type GUID, the rest non-zero) that both reject. boot_b still holds c4b35993...: do not set slot b active
+without reflashing it. No GPT was exported; no partition other than boot_b and the slot metadata was written.
+The standalone diagnostic firmware is retired in favour of the upstream TWRP procedure (E13).
