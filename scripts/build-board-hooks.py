@@ -41,9 +41,11 @@ OUT.mkdir(parents=True, exist_ok=True)
 HOOKS = [
     'arm64_platform_sleep_hook', 'arm64_platform_idle_enter_hook', 'arm64_platform_idle_resume_hook',
     'native_legacy_panel_off', 'native_external_display_active', 'sheng_system_sleeping',
-    'sheng_sched_has_active_gpu_render', 'native_exit_trace', 'native_owner_root_accepted',
-    'native_owner_root_mount_device', 'native_gpu_addon_stage',
-    'native_source_storage_start', 'boot_log_checkpoint', 'boot_log_rounds', 'sheng_boot_watchdog_policy',
+    'sheng_sched_has_active_gpu_render', 'native_exit_trace',
+    # Storage stage (2027-01-01): native_source_storage_start and boot_log_rounds now come from
+    # package/SourceStorage.cpp and package/BootLog.c (libShengSourceStorage.a); the kernel defines
+    # native_owner_root_* (XNU_OWNER_ROOT_AUDIT) and native_gpu_addon_stage (XNU_OWNER_DATA_MOUNT).
+    'boot_log_checkpoint', 'sheng_boot_watchdog_policy',
 ]
 
 SOURCE = r'''/* Inert board hooks of the m2468 bring-up kernel (scripts/build-board-hooks.py).
@@ -59,10 +61,6 @@ volatile unsigned int native_legacy_panel_off = 0;        /* 0: the panel stays 
 volatile unsigned int native_external_display_active = 0; /* 0: no external display */
 volatile unsigned int sheng_system_sleeping = 0;          /* 0: the system is awake */
 
-volatile int native_owner_root_accepted = 0;        /* 0: no owner root volume; the open returns EAUTH */
-volatile int native_owner_root_mount_device = -1;   /* NODEV */
-volatile int native_gpu_addon_stage = 0;            /* 0: no GPU addon */
-
 _Bool sheng_sched_has_active_gpu_render(void) { return 0; }
 
 /* exit() trace of the macOS series: the board's BootUiTraceProbe on UniXNU-sheng. */
@@ -73,10 +71,10 @@ void native_exit_trace(int pid, const char *name, int status)
     (void)status;
 }
 
-/* Hooks of the board's device patch series (patches/xnu-12377). */
-void native_source_storage_start(void) {}                              /* source-storage-runtime.patch: no source storage on this board */
-void boot_log_checkpoint(const char *stage) { (void)stage; }           /* bsd_init: the boot log lives in another archive */
-volatile unsigned int boot_log_rounds = 0;                             /* bsd_init: with log=1 the boot waits for this to become non-zero */
+/* Hooks of the board's device patch series (patches/xnu-12377) that no board archive defines
+ * since the storage stage: native_source_storage_start (package/SourceStorage.cpp) and
+ * boot_log_rounds (package/BootLog.c) live in libShengSourceStorage.a. */
+void boot_log_checkpoint(const char *stage) { (void)stage; }           /* bsd_init: no boot log on this board */
 int sheng_boot_watchdog_policy(void *proc, unsigned long long scratch) { (void)proc; (void)scratch; return 0; }
 '''
 

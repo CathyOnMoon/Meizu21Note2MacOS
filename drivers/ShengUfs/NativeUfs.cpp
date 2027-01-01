@@ -70,6 +70,14 @@ volatile uint32_t native_ufs_status = 0;
 // Root start: 1 entered, 2 host up, 3 layout found; the last soft-failure reason (a static string), for the boot page.
 volatile uint32_t native_ufs_root_step = 0;
 const char *volatile native_ufs_root_failure = nullptr;
+// A formatted snapshot of gRootDiagnostic for the caller's panic text (m2468 fork, taken from
+// UniXNU-vermeer). Upstream's SourceStorage panic names only the step and the reason string;
+// SourceStorage.cpp of this board's package/ calls this so a failed start also names the
+// stage, window and policy verdict that refused. Passive: no hardware access.
+int native_ufs_root_diagnostics (char *buffer, size_t capacity, const char *reason)
+{
+  return formatUfsRootDiagnostics (buffer, capacity, gRootDiagnostic, reason);
+}
 volatile uint32_t native_ufs_cap = 0;
 volatile uint32_t native_ufs_version = 0;
 volatile uint32_t native_ufs_hcs = 0;

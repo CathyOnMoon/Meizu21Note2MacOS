@@ -15,17 +15,40 @@ CONFIG_XNU_ARM_DT_PLATFORM=y
 CONFIG_XNU_ARMCPU=y
 CONFIG_XNU_KERNEL_CHAINED_FIXUPS=y
 # The ordered archive recipes of [kernel] archives (corecrypto, ArmDTPlatform, ArmCpu, libpthread,
-# AppleKeyStoreState, SoftwareAES); without this switch unixnu build kernel skips them all.
+# AppleKeyStoreState, SoftwareAES, ShengUfs source-storage runtime, RamBlock, board hooks); without
+# this switch unixnu build kernel skips them all.
 CONFIG_XNU_BUILD_ARCHIVES=y
 # The IOKit side of the GOP framebuffer path. Stage 2 (kernel entry) builds without it: the display
 # archive is hand-built by a board display builder (UniXNU-sheng scripts/build-gop-legacy-display-27.py
 # plus the 26C5035r fixtures) that this board has not ported yet, and the link gate force-loads that
 # archive. Turned back on with the display area (stage 3).
 CONFIG_XNU_NATIVE_LEGACY_DISPLAY=n
-# Placeholder for the Data volume UUID of a first installation: unixnu rewrites this line with the
-# UUID of the Data seed it creates (--init-data) and requires exactly one such line (CI run 52767163404).
-CONFIG_XNU_OWNER_DATA_VOLUME_UUID="00000000-0000-0000-0000-000000000000"
-# The board hooks archive of scripts/build-board-hooks.py: the SoC and macOS 27.3 XNU patch series
-# reference symbols that UniXNU-sheng provides with its platform-power, display, GPU and trace
-# archives; this board defines them inertly until those areas select their drivers (CI run 52773233015).
-CONFIG_XNU_EXTRA_LD_ARCHIVES="-Wl,-force_load,{tree}/build/board-hooks/libBoardHooks.a"
+# Storage (2027-01-01, stage 3): the root comes from the "unixnu" partition through the arm64e
+# source-storage runtime (component:ShengUfs -> build-sheng-source-storage.py). CONFIG_XNU_NATIVE_UFS
+# stays off as on sheng's and vermeer's xnu-12377 configs: it would force-load the standalone driver
+# archive and publish NativeUfs personalities before the deferred class registration.
+# The boot image (rawdump, 256 MiB) carries the signed policy headers; their block tables are
+# objects of the unixnu image (OS.vroot, SystemOS.vroot, App.vroot).
+CONFIG_XNU_SOURCE_STORAGE_TABLES="userdata"
+# Owner-verified UFS windows from the source storage archive authorize the mounted root.
+CONFIG_XNU_SOURCE_STORAGE=y
+# bsd_init's root seal check fails on a source-built root; only the owner verdict (root mounted
+# read-only AND the mounted device verified by SourceRootBinding.cpp) lets it pass. Both flags
+# belong to the storage stage (UniXNU-vermeer: panic "rootvp not authenticated" without them).
+CONFIG_XNU_OWNER_ROOT_AUDIT=y
+CONFIG_XNU_OWNER_ROOT_TRUST=y
+# SystemOS cryptex, boot manifest and the writable Data volume from the Data seed's RAM disk, as
+# UniXNU-sheng's macOS config enables them.
+CONFIG_XNU_NATIVE_RAM_BLOCK=y
+CONFIG_XNU_OWNER_CACHE_MOUNT=y
+CONFIG_XNU_OWNER_CACHE_STARTUP=y
+CONFIG_XNU_OWNER_BOOT_MANIFEST=y
+CONFIG_XNU_OWNER_DATA_MOUNT=y
+CONFIG_XNU_OWNER_UNION_SYSTEMOS=y
+# The Data volume UUID of this board's Data seed (runtime/inputs.json data_volume_uuid of the
+# seed 8584cd3a..., shared with the CI cache). unixnu rewrites this line with --init-data.
+CONFIG_XNU_OWNER_DATA_VOLUME_UUID="4CDCE572-312E-4EEB-8A52-EAA4FC697EBF"
+# The source-storage archive (the deferred adapter the kernel's bsd_init calls into) and the board
+# hooks archive of scripts/build-board-hooks.py for the hooks the SoC and macOS 27.3 series
+# reference that no archive defines yet (CI run 52773233015).
+CONFIG_XNU_EXTRA_LD_ARCHIVES="-Wl,-force_load,{tree}/build/sheng-source-storage/libShengSourceStorage.a -Wl,-force_load,{tree}/build/board-hooks/libBoardHooks.a"

@@ -16,11 +16,25 @@ kit = "m2468"
 # 16 KiB CPU pages; the GPU SMMU keeps 4 KiB pages (ArmSmmu4K) once the GPU is selected.
 page_size = 16384
 
+# The macOS root partition: "unixnu", carved from the tail of Flyme's userdata with UniXNU's
+# dual_sys flow (docs/FLASHING.md section 9; the 64 GiB plan of E15, LBA 107,233,024..124,010,239
+# of LUN 0 in 4096-byte blocks, 1 MiB aligned, 1,028,096 bytes left at the disk's end). Only the
+# build reads these numbers (the userdata image must fit); the kernel's ShengUfs finds the
+# partition by name (drivers/ShengUfs). Flash the image to unixnu, never to userdata.
+[userdata]
+first_lba = 107233024
+last_lba = 124010239
+lba_bytes = 4096
+
 [components]
 # Bring-up set: platform expert, GIC and timer, software AES and key-store state, the prelink kit
 # and the firmware loader. GopFramebuffer has no catalog recipe; the board display builder embeds it
-# (kernel.embedded_components) once the panel path is brought up. GPU, storage, input, wireless and
-# audio components are added with their board inputs, one area at a time.
+# (kernel.embedded_components) once the panel path is brought up. GPU, input, wireless and audio
+# components are added with their board inputs, one area at a time.
+# Storage (2027-01-01): ShengUfs is this board's copy under drivers/ShengUfs (root partition
+# "unixnu"); VerifiedRoot and VirtioMmioBlock are its catalog dependencies; RamBlock must be named
+# here too because the arm64e source-storage runtime compiles drivers/RamBlock into its archive
+# and the tree links drivers/<name> for selected components only (UniXNU-vermeer's finding).
 include = [
   "ArmDTPlatform",
   "ArmCpu",
@@ -29,6 +43,10 @@ include = [
   "DarwinBoot",
   "GopFramebuffer",
   "AppleKeyStoreState",
+  "ShengUfs",
+  "VerifiedRoot",
+  "VirtioMmioBlock",
+  "RamBlock",
 ]
 
 [kernel]
@@ -48,6 +66,12 @@ archives = [
   "build-libpthread-kernel.py",
   "component:AppleKeyStoreState",
   "component:SoftwareAES",
+  # Storage: on arm64e component:ShengUfs runs build-sheng-source-storage.py, which builds the
+  # deferred IOBlockStorageDevice adapter, the SourceStorage runtime (package/SourceStorage.cpp),
+  # the UFS driver (drivers/ShengUfs) and RamBlock into build/sheng-source-storage, and bundles
+  # the signed root policy headers of scripts/policies/macos-27.3-26C5035r into root-policies.bin.
+  "component:ShengUfs",
+  "component:RamBlock",
   # Inert definitions of the board hooks the SoC and macOS series reference (ld64 refuses weak
   # undefined symbols in the kernel link); linked through CONFIG_XNU_EXTRA_LD_ARCHIVES.
   "device:scripts/build-board-hooks.py",
@@ -160,7 +184,17 @@ kernel_args = [
   "armcpu-spi-ipi=1",
   "armcpu-self-ipi=1",
   "timebase-hz=24000000",
+  # Storage: native-source-storage=1 starts the source runtime from bsd_init (without it
+  # native_source_storage_start returns at once); native-ufs-root=1 publishes the root windows
+  # of the "unixnu" partition. Both need [payload] root_policies below.
+  "native-source-storage=1",
+  "native-ufs-root=1",
 ]
+# The signed root policy bundle that build-sheng-source-storage.py assembles from
+# scripts/policies/macos-27.3-26C5035r (VROOTB01 container of the 544-byte headers; the block
+# tables travel in the unixnu image as OS.vroot / SystemOS.vroot / App.vroot). DarwinBoot writes
+# {physical, length} into /chosen/memory-map/RootPolicies.
+root_policies = "{tree}/build/sheng-source-storage/root-policies.bin"
 
 [payload.runtime]
 tool = "scripts/build-boot-runtime.py"
