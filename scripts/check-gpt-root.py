@@ -295,7 +295,7 @@ def main(argv=None):
         print(f"{row['name']}: offset {row['offset']:#x}, {row['size']} bytes, 4096 B data object, SHA-256 = signed table hash")
     print(f'Provisional build limit: {content.build_limit} B ({content.build_limit / GIB:g} GiB), not target geometry.')
     print(f'Estimates: 4 MiB guard, 1 GiB log, 32 GiB Data + {OVERHEAD} B overlay header and bitmap.')
-    for gib in (20, 64):
+    for gib in (64, 256):
         show_capacity(f'Candidate {gib} GiB', gib * GIB, content.size)
     if args.dump is None:
         print('GEOMETRY UNVERIFIED: no snapshot of an existing independent LUN 0 unixnu.')

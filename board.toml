@@ -17,12 +17,14 @@ kit = "m2468"
 page_size = 16384
 
 # The macOS root partition: "unixnu", carved from the tail of Flyme's userdata with UniXNU's
-# dual_sys flow (docs/FLASHING.md section 9; the 64 GiB plan of E15, LBA 107,233,024..124,010,239
-# of LUN 0 in 4096-byte blocks, 1 MiB aligned, 1,028,096 bytes left at the disk's end). Only the
-# build reads these numbers (the userdata image must fit); the kernel's ShengUfs finds the
-# partition by name (drivers/ShengUfs). Flash the image to unixnu, never to userdata.
+# dual_sys flow (docs/FLASHING.md section 9). Owner's size decision 2027-01-01: 256 GiB
+# (gpt-split.py plan --size-gib 256 on the real snapshot: LBA 56,901,376..124,010,239 of LUN 0 in
+# 4096-byte blocks, 1 MiB aligned, 1,028,096 bytes left at the disk's end; userdata 464.146 ->
+# 208.145 GiB). The image (16.39 GiB) leaves about 222 GiB for Data, guard and log. Only the build
+# reads these numbers (the userdata image must fit); the kernel's ShengUfs finds the partition by
+# name (drivers/ShengUfs). Flash the image to unixnu, never to userdata.
 [userdata]
-first_lba = 107233024
+first_lba = 56901376
 last_lba = 124010239
 lba_bytes = 4096
 
