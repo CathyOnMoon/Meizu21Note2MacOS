@@ -91,8 +91,9 @@ The 64 GiB plan (preview only; plan bundle kept privately, valid for that recove
 Planned unixnu: 64.000000 GiB, LBA 107,233,024..124,010,239 (entry 24); remaining userdata
 400.145111 GiB; alignment gap after unixnu 1,028,096 bytes (the same numbers as the offline
 gpt-split.py preview). F2FS blocks 121,673,107 -> 104,895,379 (request 104,894,976, limit
-104,895,640): the shrink would remove 16,778,131 blocks = 64.003 GiB while 119,184,573 blocks are
-available, so the space check passes by a wide margin.
+104,895,640): the shrink would remove 16,777,728 blocks = 64.002 GiB while 119,184,573 blocks are
+available, so the space check passes by a wide margin. (Corrected 2027-01-01: 121,673,107 -
+104,895,379 = 16,777,728; the first writing had a subtraction slip.)
 
 What this does and does not show
 --------------------------------

@@ -81,7 +81,7 @@ class ContentTests(unittest.TestCase):
             reader.assert_not_called()
         text = output.getvalue()
         for label in ('CONTENT PASS', 'TARGET NOT READY', 'never authorizes', 'GEOMETRY UNVERIFIED',
-                      '124 GiB', 'Candidate 20 GiB', 'Candidate 64 GiB'):
+                      '124 GiB', 'Candidate 64 GiB', 'Candidate 256 GiB'):
             self.assertIn(label, text)
         self.assertEqual(text.count('PASS'), 1)
         self.assertNotIn(PRIVATE, text)

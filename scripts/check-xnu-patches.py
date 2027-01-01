@@ -73,9 +73,10 @@ def sparse_tree(work, revision, files):
     git(tree, 'config', 'extensions.partialClone', 'origin', check=False)
     git(tree, 'config', 'http.lowSpeedLimit', '1000')
     git(tree, 'config', 'http.lowSpeedTime', '40')
-    remotes = git(tree, 'remote', check=False).split()
-    if 'origin' not in remotes:
-        git(tree, 'remote', 'add', 'origin', XNU_GIT)
+    # `git remote` lists a promisor-only "origin" (set above) without a URL, so `remote add`
+    # would be skipped; write the URL itself when none is configured (git 2.53 reproduces this).
+    if not git(tree, 'config', 'remote.origin.url', check=False).strip():
+        git(tree, 'config', 'remote.origin.url', XNU_GIT)
     head = git(tree, 'rev-parse', 'HEAD', check=False).strip()
     if not head.startswith(revision[:12]):
         git(tree, 'fetch', '-q', '--depth', '1', '--filter=blob:none', 'origin', revision, retries=12)

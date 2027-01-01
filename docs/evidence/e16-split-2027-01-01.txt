@@ -1,0 +1,122 @@
+E16 - real split attempt (unixnu 256 GiB, partition.py apply) in TWRP, failure at F2FS shrink, recovery to Flyme - 2027-01-01 17:18-17:38 (UTC+8)
+==========================================================================================================================
+
+Owner approvals: (1) this TWRP session (recovery_a + misc written, each command confirmed, restored
+afterwards); (2) the read-only plan; (3) the owner-confirmed apply (partition.py apply --size-gib 256,
+the irreversible write); (4) the read-only fsck check; (5) the recovery writes and reboots. The first
+apply attempt stopped at the confirmation prompt before any device change (host script stdin bug, see
+below); the owner confirmed the apply again and the second attempt reached the F2FS shrink and failed
+with EAGAIN. GPT was never written: twrp.sh check after the failure still matched the before tables.
+
+Host / images (all sha256-verified by e16_checks.py before each fastboot command)
+----------------------------------------------------------------------------------
+TWRP recovery: 104,857,600 B 478fb108...; misc boot-recovery command: 8,192 B 837cb829...;
+stock recovery: 104,857,600 B ea6bba56...; zero misc: 8,192 B 9f1dcbc3...;
+helper f2fs-shrink: 783,608 B 837749e0... (aarch64 static, built by dual-sys-helper run 53105866257).
+Upstream scripts/dual_sys at UniXNU 58fd80fd..., adapted copy (m2468-adaptation.patch, two guard lines);
+private host driver: m2468-gpt-lab.8AjVpfYB/e16_checks.py, e16_step.py, e16_split.py, e16_flyme.py.
+Fastboot client printed its usual harmless "Fetching super ... FAILED" line before each flash.
+
+Timeline (all times UTC+8; every write separately confirmed; guard re-run before each)
+--------------------------------------------------------------------------------------
+17:18:27  e16_checks.py read-only preflight OK: USB identity match; four images verified;
+          unlocked yes; current-slot a; is-userspace no; slot-count 2; snapshot-update-status none;
+          slot-successful:a yes; slot-unbootable:a no; slot-retry-count:a 6;
+          slot-successful:b no; slot-unbootable:b no; recovery_a 0x6400000; misc 0x100000;
+          boot_a/boot_b 0x6000000; battery-soc-ok yes, battery-voltage 4399.
+17:18:36  fastboot flash recovery_a <twrp>: Writing 'recovery_a' OKAY (Sending 2.364 s, Writing 0.062 s).
+17:18:57  fastboot flash misc <misc-cmd>: Writing 'misc' OKAY (0.004 s).
+17:19:05  fastboot reboot: Rebooting OKAY.
+17:19:21  TWRP root adb: 3.7.1_16-Meizu_21Note, slot _a, uid 0;
+          /data mounted by TWRP: /dev/block/dm-10 on /data type f2fs (rw, ..., checkpoint_merge, ...);
+          /dev/block/by-name/unixnu absent (expected before the split).
+17:19:24  e16_split.py plan (read-only): partition.py inspect exit 0; partition.py plan --size-gib 256
+          exit 0; recovery side sha256sum -c OK; twrp.sh check -> probe JSON
+          {"blocks":121673107,"available_blocks":119181269,"partition_bytes":498373046272,
+          "mapped":"/dev/block/dm-10"} and "CHECK OK; no filesystem or GPT writes".
+          Plan summary (02-plan-summary.txt) last line: MATCH.
+          layout: userdata_start 2337384, userdata_end 56901375, unixnu_start 56901376,
+          unixnu_end 124010239, unixnu_bytes 274877906944, new_userdata_bytes 223494111232,
+          tail_gap_bytes 1028096; expected blocks after 54563731, limit 54563992.
+17:19:59  apply attempt 1 (owner-confirmed): partition.py apply --size-gib 256 stopped in its
+          confirmation prompt with "STOP: EOF when reading a line" (exit 1, 0 s). Cause: the host
+          driver wrote the phrase before the prompt; the adb shell children that partition.py starts
+          in prepare() inherit stdin and consumed it. No device change: no started marker, no stage
+          file, no apply.log; twrp.sh check still passed (GPT = before). The host output directory
+          was renamed applied-256gib-attempt1-aborted and the log kept as
+          03-apply-attempt1-confirmation-eof.txt.
+          Fixed the private host driver: the confirmation phrase is written only after the
+          "Type exactly:" prompt appears (pipe test verified locally).
+17:24:33  apply attempt 2 (owner-confirmed again): passed all pre-checks (bundle hashes, device,
+          kernel, GPT, probe JSON, twrp.sh check) and printed
+          "Shrinking F2FS. Keep power connected; do not use the recovery UI."
+17:24:4x  F2FS shrink failed (8 s total, ~7.5 s in F2FS_IOC_RESIZE_FS):
+          [  323.773271] F2FS-fs (dm-10): For resize: curseg of type 1: 120334 ==> 41
+          [  331.278882] F2FS-fs (dm-10): resize_fs failed, should run fsck to repair!
+          Helper output: "STOP: F2FS shrink failed; retain GPT and inspect recovery logs
+          (errno=11: Resource temporarily unavailable); do not change GPT or blindly retry".
+          Device bundle /tmp/unixnu-dual-40347871e1b044ef8b78f21fcb7f31c8: stage = "F2FS resize started",
+          started/ directory present (the upstream lock: no retry in this recovery session);
+          no GPT write, no unmount (twrp.sh never passed the shrink step).
+Post-failure read-only checks (17:25-17:31)
+-------------------------------------------
+- twrp.sh check (same bundle): all files OK; probe JSON blocks 121673107, available 119181269;
+  twrp.sh check compares both GPT copies with the before tables -> "CHECK OK; no filesystem or
+  GPT writes". The LUN 0 table was never modified; F2FS still reports block_count 121,673,107.
+- /data still mounted rw (dm-10); /data top level listable; df: 4,866,903,800 KiB total,
+  9,834,232 KiB used (same 9.3 GiB as E15).
+- sysfs /sys/fs/f2fs/dm-10/stat/sb_status = 4 (SBI_NEED_FSCK set in memory by the failed resize);
+  free_segments 233325, dirty_segments 132, unusable 0.
+- Owner-approved read-only fsck: umount /data failed first (Device or resource busy: TWRP's own
+  /data/user/0 bind mount), umount /data/user/0 then umount /data succeeded; then
+  fsck.f2fs --dry-run /dev/block/dm-10 (fsck.f2fs 1.16.0-2023-04-11):
+    checkpoint state = 55 : crc fsck compacted_summary unmount
+    superblock features 3499; Segments per section 1; total FS sectors 121673107 (475285 MB)
+    [FSCK] valid_block_count matching with CP [Ok..] [0x1d022b]
+    [FSCK] valid_node_count matching with CP (de lookup) [Ok..] [0x3816]
+    [FSCK] valid_node_count matching with CP (nat lookup) [Ok..] [0x3816]
+    [FSCK] valid_inode_count matched with CP [Ok..] [0x3145]
+    [FSCK] free segment_count matched with CP [Ok..] [0x38f6d]
+    [FSCK] other corrupted bugs [Ok..]
+    Done: 1.582280 secs  (exit 0)
+  Filesystem content checks all Ok, no corruption. The checkpoint carries CP_FSCK_FLAG (0x10) that
+  the failed resize set; a later resize with SBI_NEED_FSCK set would refuse at f2fs_resize_fs
+  ("Should run fsck to repair first."); a real fsck.f2fs run clears it when nothing is wrong.
+Recovery to Flyme
+-----------------
+17:33:0x  adb reboot bootloader; fastboot visible.
+17:36:48  fastboot flash recovery_a <stock-recovery ea6bba56...>: Writing 'recovery_a' OKAY (Sending 2.369 s, Writing 0.071 s).
+17:36:58  fastboot flash misc <misc-zero 9f1dcbc3...>: Writing 'misc' OKAY.
+17:37:27  fastboot reboot: Rebooting OKAY.
+17:37:50  Flyme: USB identity MATCH; ro.boot.slot_suffix _a; sys.boot_completed 1;
+          ro.build.version.incremental 1764665171; ro.boot.verifiedbootstate orange;
+          battery level 100, voltage 4517 mV, temperature 230 (23.0 C).
+17:38+    /sdcard lists 16 entries (Alarms, Android, Audiobooks, Customize, DCIM, Documents,
+          Download, Movies, Music, Notifications, Pictures, Podcasts, Recordings, Ringtones,
+          bxmover, mbattery_charger); df /data: 464G, 9.3G used (unchanged); mount /data f2fs
+          dm-57 rw with checkpoint_merge. Slot _a booted; the phone is back on Flyme.
+
+What failed and what is known
+-----------------------------
+- In Linux 5.15.119 fs/f2fs/gc.c f2fs_resize_fs() calls free_segment_range(secs, true) (gc_only),
+  freezes, then free_segment_range(secs, false); the second pass sets err = -EAGAIN at
+  "if (!gc_only && get_valid_blocks(sbi, segno, true))" (line 1908) when a target segment still has
+  valid blocks after do_garbage_collect. The kernel then sets SBI_NEED_FSCK and logs
+  "resize_fs failed, should run fsck to repair!" (line 2103). There was no F2FS consistency error
+  in dmesg (no "Inconsistent segment" line); the only lines are the curseg move ("For resize:
+  curseg of type 1: 120334 ==> 41") and the failure line. helper errno 11 = EAGAIN.
+- Not known: which segment(s) could not be drained and why (e.g. pinned/atomic inodes, a busy
+  gc_rwsem during GC, or a FS state needing fsck). That needs another owner-approved TWRP session
+  to inspect (pinned files, segment validity) or a real fsck.f2fs run followed by a retry.
+- The GPT and the F2FS were not modified by this attempt. The filesystem is intact (fsck dry run
+  all Ok) but the checkpoint now carries CP_FSCK_FLAG, so a real fsck should run before any retry.
+- Machine state after this round: Flyme on slot a; recovery_a = stock ea6bba56...; misc = zero;
+  boot_a/boot_b/rawdump untouched (boot_b still holds the retired c4b35993... probe; rawdump holds
+  boot 7's payload); no unixnu partition exists.
+
+Files (private, never committed): ~/Projects/m2468/evidence/e16-split-2027-01-01/ (01-flash-twrp.txt,
+02-flash-misc.txt, 03-reboot.txt, wait-171922.txt, 01-plan.txt, 02-plan-summary.txt,
+03-apply-attempt1-confirmation-eof.txt, 03-apply.txt, stage-172458.txt, dmesg-f2fs-apply-failure.txt,
+fsck-dry-run-dm10.txt, 05-flash-stock-recovery.txt, 06-flash-misc-zero.txt, 07-reboot.txt,
+08-flyme.txt, flyme-after-failed-apply.txt, plan-256gib/, applied-256gib/,
+applied-256gib-attempt1-aborted/).

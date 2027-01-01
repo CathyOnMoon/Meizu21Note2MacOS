@@ -1,0 +1,131 @@
+E17 - real split of userdata, 256 GiB unixnu, DONE (after pinned-file diagnosis), back on Flyme - 2027-01-01 17:44-19:27 (UTC+8)
+================================================================================================================================
+
+Owner approvals, one per write/decision: (1) TWRP session (recovery_a + misc written, restored
+afterwards); (2) the inode pin-bit edit on the pinned file (after the risk was presented and the
+reference projects were searched: none had a pinned-file precedent); (3) the corrected inode edit at
+the block NAT actually pointed to; (4) each apply attempt; (5) the two GPT writes (manual completion
+of the approved apply); (6) each recovery command. All checks are in the private directory
+~/Projects/m2468/evidence/e17-split-2027-01-01/ (sha256-verified; serial never written).
+
+Images (sha256-checked by e17_checks.py/e17_step.py before every fastboot command)
+-------------------------------------------------------------------------------
+TWRP recovery 104,857,600 B 478fb108...; misc boot-recovery 8,192 B 837cb829...;
+stock recovery 104,857,600 B ea6bba56...; zero misc 8,192 B 9f1dcbc3...;
+helper f2fs-shrink 783,608 B 837749e0... (aarch64 static); upstream scripts/dual_sys (m2468-adaptation.patch).
+Private host driver: m2468-gpt-lab.8AjVpfYB/e17_{checks,step,split,flyme}.py.
+
+Part 1 - TWRP session and the QSEE/RPMB decryption workaround (17:44-17:48)
+--------------------------------------------------------------------------
+17:44:26  fastboot flash recovery_a <twrp> OKAY; 17:44:34 flash misc <misc-cmd> OKAY; 17:44:45 reboot.
+17:48:04  TWRP 3.7.1_16 root adb, slot _a, but /data NOT mounted. recovery.log:
+          "Unable to decrypt metadata encryption", "FBE setup failed. Trying FDE..."; logcat:
+          KeymasterUtils rsp_header->status -62 (KEY_REQUIRES_UPGRADE), upgrade_key ret -8
+          (INCOMPATIBLE_BLOCK_MODE), rpmb "rpmb read operation on invalid RPMB device!!",
+          keystore2 Error::Km(INCOMPATIBLE_BLOCK_MODE), decryptWithKeystoreKey failed.
+          Known TWRP issue: vendor.qseecomd starts before the UFS/RPMB nodes are ready; RPMB init
+          fails but reports success, keystore key upgrade then fails. Workaround from the Xiaomi 17
+          TWRP issue #2 (antocorvo3000/twrp-xiaomi-17-series#2):
+            setprop ctl.restart vendor.qseecomd ; sleep 2 ; setprop ctl.restart recovery
+          After that TWRP decrypted and mounted /data (dm-10 f2fs rw). Used in every fresh TWRP
+          session of this round.
+
+Part 2 - E16's flag, fsck, and the pinned-file diagnosis (17:59-19:19)
+-----------------------------------------------------------------------
+17:59  fsck.f2fs -a /dev/block/dm-10 (after umount /data/user/0, /data, /sdcard):
+      "Info: No error was reported", checkpoint state 55 -> 45 (CP_FSCK_FLAG 0x10 cleared).
+      plan r1: CHECK OK, MATCH on the 256 GiB geometry.
+18:02  apply r1 -> F2FS shrink failed (5 s), errno=11 EAGAIN, "resize_fs failed, should run
+      fsck to repair!". GPT untouched, /data still mounted.
+      Diagnosis (read-only, all from dm-10): SIT/SSA/NAT parse showed 1042 valid segments in the
+      target range (118874..119929, 529,609 valid blocks); all blocks of the first segment belong
+      to a handful of files; scanning every owner inode found exactly ONE pinned inode in the
+      whole filesystem:
+        inode/nid 6457, /data/vendor/SPay_AAAAAAGbu3LnevWX5qklW035yzT/pHAqDg... (Meizu SPay),
+        2 GiB (2,147,483,648 B; 524,805 blocks), uid/gid 0, mode 0600, 16-byte encrypted name,
+        i_inline byte = 0x61 = INLINE_XATTR(0x01) | EXTRA_ATTR(0x20) | PIN_FILE(0x40).
+      Kprobes (function tracer, tracing events/kprobes): with tracing on do_garbage_collect /
+      is_alive / f2fs_iget / move_data_block, the GC of segment 118874 reached f2fs_iget(ino
+      0x1939=6457) and returned at once: 0 blocks moved, is_alive 533,319 (~529,609 phase-2 +
+      3,710 phase-3), move_data_block 0, f2fs_allocate_data_block 0, dmesg line "resize_fs failed".
+      The running kernel is android13-5.15 f2fs: its gc_data_segment phase 3 calls
+      f2fs_gc_pinned_control() and returns early (-EAGAIN) on a pinned file; stock linux-5.15.119
+      has no such early return. Upstream mainline added "resizable_tail_secno" (v6.6+/2026) so
+      pinned files stay in the head of a filesystem to be shrunk; not available in this kernel.
+      Reference projects searched (UniXNU, sheng, m2381, meizu21, meizu21-yish1 dualboot notes,
+      vermeer, m2468-mainline/uefi): no pinned-file precedent.
+
+Part 3 - unpin by direct inode edit (owner-approved; first attempt had a bit error, corrected)
+--------------------------------------------------------------------------------------------
+18:47  Backed up the inode block (323878 at that time, sha256 d7810b5f...) and edited i_inline
+       byte 0x61 -> 0x41 (WRONG: that cleared EXTRA_ATTR 0x20 and kept PIN_FILE 0x40) -> fsck
+       --dry-run all Ok, but apply r2/r3/r4 still failed at once (same pin). Fixed to 0x21:
+       i_inline 0x61 -> 0x21 (clear only PIN_FILE, keep EXTRA_ATTR|INLINE_XATTR) at the block
+       NAT then pointed to, readback sha256 fe8ff09... (block 323878 was stale: after a remount
+       the NAT for nid 6457 had moved to block 334782 with i_inline 0x61 again).
+19:19  Backed up the current block 334782 (sha256 742377fd...), wrote the 0x21 single-byte edit
+       (sha256 db7183a9...), readback identical; fsck.f2fs --dry-run all [FSCK] Ok;
+       after reboot recovery + the qseecomd workaround: NAT nid 6457 -> 334782, i_inline=0x21.
+      Note: TWRP could not open the file itself (FBE without the user key: openat errno -126
+      ENOKEY), so the official F2FS_IOC_SET_PIN_FILE ioctl was not available in recovery.
+
+Part 4 - apply r6: F2FS shrink succeeded, completed the GPT write in place (19:19-19:21)
+---------------------------------------------------------------------------------
+19:19:57  plan r6: CHECK OK, MATCH (unixnu LBA 56901376..124010239, userdata 208.145 GiB,
+          F2FS 121673107 -> 54563731, limit 54563992).
+19:20:04  apply r6 (owner-confirmed): passed all pre-checks, F2FS_IOC_RESIZE_FS ran ~70 s,
+          GC moved the blocks (f2fs status: data segments 1042, Try to move 529294; free segments
+          232280 -> 102246), then:
+            VERIFIED: both F2FS superblocks fit the planned partition
+          and stopped at the unmount check:
+            STOP: userdata or a bind mount is still mounted (errno=0: Success)
+            (TWRP had re-mounted /dev/block/mapper/userdata on /sdcard)
+          stage: "F2FS resize verified; GPT still original"; GPT byte-identical to before
+          (primary/backup cmp == before); dm-10 superblock block_count = 54,563,731 (= target).
+19:21  Upstream interruption table: F2FS verified + unmount failed -> GPT original; check the
+       holders, never force or lazy unmount. umount /sdcard (normal umount, rc=0); no data mounts;
+       ./f2fs-shrink offline $RAW $OLD_BYTES $EXPECTED_BLOCKS $LIMIT_BLOCKS $MAPPED
+         -> VERIFIED: unmounted filesystem fits the planned userdata partition
+       Owner confirmed the two remaining twrp.sh apply steps, exactly as written:
+         dd if=gpt-backup.after of=$DISK bs=4096 seek=124010491 conv=notrunc (20480 B) ; sync ;
+           readback cmp == gpt-backup.after -> OK (stage: "Backup GPT verified; writing primary GPT")
+         dd if=gpt-primary.after of=$DISK bs=4096 conv=notrunc (24576 B) ; sync ;
+           readback cmp primary and backup == after files -> OK
+         stage: "GPT complete and read back"
+       (log: apply-r6-manual-completion.txt)
+
+Part 5 - verify, restore, Flyme on the shrunk userdata (19:21-19:27)
+--------------------------------------------------------------------
+19:21:xx  reboot recovery (partition table + encryption mappings refreshed). TWRP mounted /data.
+19:21:33  e17_split.py verify r6 (read-only):
+            partition.py verify --plan applied-r6-256gib/plan.json -> exit 0
+            PASS: GPT copies, kernel partition ranges and mounted F2FS size match the plan.
+            GPT table: 23 userdata 2337384..56901375 208.145 GiB; 24 unixnu 56901376..124010239 256.000 GiB
+            /dev/block/by-name/unixnu -> sda24 ; userdata -> sda23
+            blockdev sizes: userdata 223,494,111,232 ; unixnu 274,877,906,944
+            df /data: 218,252,876 KiB total, 9,842,152 KiB used (5 %), /data/user/0
+            ls /data: 40 entries (adb, anr, ... system, vendor dirs); ls /data/media/0: 16 entries
+            sample file read: ENOKEY in TWRP (FBE), expected; no filesystem created in unixnu.
+19:21:58  fastboot flash recovery_a <stock ea6bba56...> OKAY (102400 KB)
+19:22:08  fastboot flash misc <zero 9f1dcbc3...> OKAY
+19:22:23  fastboot reboot -> Flyme; first boot on the shrunk userdata took about 4 minutes
+          (e17_flyme.py 240 s window expired, adb returned right after; then:)
+19:26:38  Flyme: USB identity MATCH, ro.boot.slot_suffix _a, sys.boot_completed 1,
+          ro.build.version.incremental 1764665171, ro.boot.verifiedbootstate orange, battery 100 %,
+          voltage 4525 mV, temperature 270 (27.0 C).
+          df /data: 218,253,920 KiB total (208 GiB), 7,073,688 KiB used (4 %);
+          /sdcard: 16 entries (Alarms..mbattery_charger); by-name unixnu -> /dev/block/sda24,
+          userdata -> /dev/block/sda23.
+          /data/vendor is not readable by the shell user (expected); the unpinned SPay file
+          (inode 6457) was left unpinned by this round - its 2 GiB were moved by GC during the
+          shrink; check SPay in Flyme.
+
+What remains for the next round (phase D of FLASHING.md section 9 item 4)
+-----------------------------------------------------------------------
+- unixnu (sda24, 256 GiB) is NOT formatted and holds no image: flash the sparse root image
+  (~/Projects/m2468/images/root-unixnu-256gib/userdata-root.sparse.img, expands to 35b1c581...)
+  to unixnu only; boot_b still holds the retired c4b35993... probe -> reflash boot-3 boot.img
+  aed1970a...; rawdump -> payload.img 6558bdb3...; --set-active=b; boot test <= 3 minutes.
+- Machine state after this round: Flyme on slot a, recovery_a = stock, misc = zero,
+  boot_a/boot_b/rawdump untouched, userdata F2FS 54,563,731 blocks (208.145 GiB partition),
+  new unixnu partition 256 GiB (unformatted).

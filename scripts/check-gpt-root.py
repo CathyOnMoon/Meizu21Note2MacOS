@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Offline m2468 SHNGROOT v1 content check, never a write authorization.
+"""Offline m2468 SHNGROOT v1/v2 content check, never a write authorization.
 
 The inputs are the fixed macOS build and OS profile in the sibling UniXNU tree.
 An optional, already captured six-LUN snapshot is checked only AFTER the image.
