@@ -1,0 +1,27 @@
+# Adaptation of UniXNU scripts/dual_sys (upstream revision 58fd80fd6f5561f0a1e7397f4828f250f798989c) for the Meizu 21 Note:
+# TWRP 3.7.1_16-Meizu_21Note sets sys.boot_completed=1 in recovery; both guards also accept the recovery binary.
+--- a/scripts/dual_sys/partition.py
++++ b/scripts/dual_sys/partition.py
+@@ -58,7 +58,10 @@
+ def identity(adb):
+     require(adb.shell('id -u') == '0', 'ADB must already run as root in recovery')
+     twrp = adb.shell('getprop ro.twrp.version')
+-    require(twrp and adb.shell('getprop sys.boot_completed') != '1', 'boot a compatible TWRP recovery first')
++    # m2468: TWRP 3.7.1_16 sets sys.boot_completed=1 in recovery, so also accept the recovery binary.
++    require(twrp and (adb.shell('getprop sys.boot_completed') != '1' or
++                     adb.shell('[ -e /system/bin/recovery ] && echo yes') == 'yes'),
++            'boot a compatible TWRP recovery first')
+     serial = adb.shell('getprop ro.serialno') or adb.shell('getprop ro.boot.serialno')
+     require(serial, 'recovery did not report a hardware serial')
+     raw = block_path(adb.shell('readlink -f /dev/block/by-name/userdata'))
+--- a/scripts/dual_sys/twrp.sh
++++ b/scripts/dual_sys/twrp.sh
+@@ -7,7 +7,7 @@
+ stop() { echo "STOP: $*" >&2; exit 1; }
+ [ "$(id -u)" = 0 ] || stop 'root recovery required'
+ [ -n "$(getprop ro.twrp.version)" ] || stop 'TWRP required'
+-[ "$(getprop sys.boot_completed)" != 1 ] || stop 'Android is running'
++[ "$(getprop sys.boot_completed)" != 1 ] || [ -e /system/bin/recovery ] || stop 'Android is running'
+ for command in sha256sum cmp dd blockdev readlink sync umount; do
+     command -v "$command" >/dev/null || stop "missing command: $command"
+ done

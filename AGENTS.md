@@ -18,7 +18,7 @@ of the Meizu 21 Note (m2468) macOS 27.3 port. The firmware platform lives in `ue
 ## Hard rules
 
 1. **The phone keeps Flyme.** The standing write allowlist is `boot_b` and
-   `rawdump`. The owner may approve a TWRP session (docs/FLASHING.md section 8; done twice
+   `rawdump`. The owner may approve a TWRP session (docs/FLASHING.md section 8; done three times
    on 2027-01-01), in which exactly `recovery_a` and `misc` are written and restored
    afterwards. Never write, format, erase or resize `boot_a`, `vendor_boot*`, `dtbo*`,
    `init_boot*`, `super`, `metadata`, `userdata`, `modem*`, `xbl*`, `abl`, `tz`, `persist`,

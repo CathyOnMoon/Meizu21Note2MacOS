@@ -1,0 +1,108 @@
+E15 - F2FS probe in TWRP (read-only for storage), Meizu 21 Note (m2468) - 2027-01-01, 15:29-15:41 (UTC+8)
+=========================================================================================================
+
+Owner approval: third TWRP session (recovery_a + misc written, each command confirmed by the owner,
+restored afterwards). Purpose: read the /data F2FS geometry and its encryption mapping the way
+upstream UniXNU's dual-system flow does it (scripts/dual_sys: f2fs-shrink probe, partition.py
+inspect + plan). No resize ioctl, no GPT write, no format was performed.
+
+Preparation (host, before the session)
+--------------------------------------
+- Upstream UniXNU 58fd80fd6f5561f0a1e7397f4828f250f798989c (the revision pinned in porting.toml):
+  docs/zh/porting/dual-system-partition.md, scripts/dual_sys/{gpt.py, partition.py, twrp.sh,
+  f2fs-shrink.c, test_dual_sys.py} read in full. Host tests on this Mac (Python 3.12): 12 tests OK,
+  "PASS: F2FS section rounding", sh -n twrp.sh OK.
+- Adaptation (scripts/dual_sys/m2468-adaptation.patch, two additive guard lines): TWRP
+  3.7.1_16-Meizu_21Note sets sys.boot_completed=1 in recovery, so partition.py identity() and
+  twrp.sh also accept /system/bin/recovery. The same 12 upstream tests pass on the adapted copy.
+  gpt.py and f2fs-shrink.c are byte-identical to upstream.
+- Verified against Linux v5.15 sources: fs/f2fs/gc.c has f2fs_resize_fs(); F2FS_IOC_RESIZE_FS is
+  _IOW(0xf5, 16, u64), the number f2fs-shrink.c hard-codes; the packed superblock
+  (include/linux/f2fs_fs.h, 3072 bytes) puts feature at 2180 and devs at 2201, the offsets the
+  helper checks. (An earlier note of mine that these offsets were wrong was a hand-computation error.)
+- The helper binary: no Linux cross toolchain on this Mac (brew zig pulls llvm@22; ziglang.org and
+  GitHub downloads ran at 10-170 KB/s through the proxy). Built in CI instead: workflow
+  dual-sys-helper on ubuntu-24.04-arm, run 53105866257 (the first run 53105705138 failed on an
+  indented Python heredoc before building anything). Unchanged upstream f2fs-shrink.c with
+  aarch64-linux-gnu-gcc -static -O2 -Wall -Wextra -Werror: ELF64 LE EXEC, e_machine 183, no
+  PT_INTERP, 783,608 bytes, sha256 837749e08c74e93299dbfd9753489f59d6a201bc3026887b0a710ce8891ee186.
+  The job ran the rounding self-test (PASS) and the 12 upstream tests (OK) on the runner.
+
+Session timeline (all writes confirmed one by one; guard re-run before each: identity, slot a,
+slot-successful:a yes, unlocked yes, battery, partition sizes, image hashes)
+------------------------------------------------------------------------------
+15:29:07  fastboot preflight: 4372 mV, slot a, recovery_a 0x6400000, misc 0x100000.
+15:29:23  fastboot flash recovery_a (TWRP 104,857,600 B, 478fb108...): Writing 'recovery_a' OKAY.
+15:29:3x  fastboot flash misc (boot-recovery command, 8,192 B, 837cb829...): Writing 'misc' OKAY.
+15:29:5x  fastboot reboot -> TWRP.
+15:30:35  TWRP root adb seen: 3.7.1_16-Meizu_21Note, kernel 5.15.119-android13-8-g6ff5097ee32a-ab1764665171,
+          aarch64, uid 0, battery 100 % / 4.407 V. /data was already decrypted and mounted by TWRP
+          without any password prompt: mapper dm-10 (sys.boot_completed=1, ro.bootmode=unknown).
+15:31:14  F2FS superblock copies (8,192 B through /dev/block/dm-10, read-only): sha256
+          f0c3920dc1442115ba5bd09debf734943d1062db89d012f4ab9080cb9b0015af (private file).
+15:31:40  Upstream helper pushed to recovery RAM (/tmp) and run in probe mode, exit 0:
+          {"blocks":121673107,"available_blocks":119184573,"partition_bytes":498373046272,
+           "mapped":"/dev/block/dm-10"}
+15:31:56  Upstream partition.py (adapted copy): inspect exit 0; plan --size-gib 64 exit 0.
+          Recovery side: sha256sum -c of the bundle OK; twrp.sh check -> the probe JSON above and
+          "CHECK OK; no filesystem or GPT writes".
+15:32:24  Extra read-only evidence: /proc/kallsyms lists f2fs_resize_fs in the running kernel;
+          /sys/fs/f2fs/dm-10 free_segments 233315, dirty_segments 154; dm-10 and sda23 both
+          973,384,856 sectors of 512 bytes.
+15:33:03  adb reboot bootloader; 15:33:09 back in fastboot, state unchanged (4371 mV, slot a).
+15:33:2x  fastboot flash recovery_a (stock recovery.img 104,857,600 B, ea6bba56...): OKAY.
+15:33:3x  fastboot flash misc (8,192 B zero image, 9f1dcbc3...): OKAY.
+15:40:xx  fastboot reboot -> Flyme; 15:40:42 adb: sys.boot_completed=1, slot _a, battery 100 %,
+          4.414 V, 23.0 C. (One helper invocation with a wrong argument form stopped in its own
+          argument check before running any command; nothing was sent to the phone.)
+The fastboot client printed its usual harmless "Fetching super ... FAILED" line before each flash.
+
+What /data looks like (TWRP, read-only)
+----------------------------------------
+/proc/mounts: "/dev/block/dm-10 /data f2fs rw,lazytime,seclabel,nosuid,nodev,noatime,
+background_gc=on,discard,no_heap,user_xattr,inline_xattr,acl,inline_data,inline_dentry,flush_merge,
+extent_cache,mode=adaptive,active_logs=6,reserve_root=32768,resgid=1065,inlinecrypt,compress_mode=user,
+atgc,fsync_mode=nobarrier" and a second entry of the same device at /data/user/0. No
+checkpoint=disable. The helper's mounted_device() counts only the /data entry, so the bind entry
+does not matter.
+Device mapper: dm-10 name=userdata, slaves=[sda23], holders=[]; sda23 holders=[dm-10].
+  dm-10 size = sda23 size = 973,384,856 x 512 = 498,373,046,272 bytes (GPT entry 23:
+  LBA 2,337,384..124,010,490 x 4096; the earlier byte figure 498,306,162,688 in my notes was
+  wrong, the GiB value 464.146 was right).
+TWRP fstab (/etc/recovery.fstab): userdata f2fs noatime,nosuid,nodev,discard,reserve_root=32768,
+  resgid=1065,fsync_mode=nobarrier,inlinecrypt,compress_mode=user,atgc latemount,wait,check,
+  formattable,fileencryption=aes-256-xts:aes-256-cts:v2+inlinecrypt_optimized+wrappedkey_v0,
+  keydirectory=/metadata/vold/metadata_encryption,metadata_encryption=aes-256-xts:wrappedkey_v0,
+  quota,reservedsize=128M,...,checkpoint=fs,resize,fscompress
+  (Android's own fstab flags "resize" and "checkpoint=fs": the vendor declares online resize.)
+TWRP ran fsck.f2fs on the mapping before mounting (fstab "check"): Info lines only, features 0x3499,
+  "checkpoint stop reason: shutdown(12)"; then "F2FS-fs (dm-10): Mounted with checkpoint version = 379d99dc".
+df: 486,690,380 KiB size, 9,821,016 used, 476,869,364 available (3 %).
+Superblock (both copies identical): version 1.16; log_sector 12, log_sectors_per_block 0,
+  log_blocksize 12, log_blocks_per_seg 9; block_count 121,673,107 = the whole partition;
+  segs_per_sec 1, secs_per_zone 1; section_count 237,055; segment_count 237,641 (ckpt 2, sit 18,
+  nat 102, ssa 464, main 237,055); main_blkaddr 300,544; feature 0x3499 = encrypt, extra_attr,
+  project_quota, quota, verity, casefold, compression; encryption_level 0, salt zero; no devices;
+  not zoned. Every check of the helper's super_blocks() passes on this data.
+Tools in TWRP: fsck.f2fs and sgdisk present; no mkfs.f2fs, resize.f2fs or f2fs.ioctl.
+
+The 64 GiB plan (preview only; plan bundle kept privately, valid for that recovery session only)
+----------------------------------------------------------------------------------------------
+Planned unixnu: 64.000000 GiB, LBA 107,233,024..124,010,239 (entry 24); remaining userdata
+400.145111 GiB; alignment gap after unixnu 1,028,096 bytes (the same numbers as the offline
+gpt-split.py preview). F2FS blocks 121,673,107 -> 104,895,379 (request 104,894,976, limit
+104,895,640): the shrink would remove 16,778,131 blocks = 64.003 GiB while 119,184,573 blocks are
+available, so the space check passes by a wide margin.
+
+What this does and does not show
+--------------------------------
+Shown: the upstream tool chain runs on this phone unchanged except for the boot_completed guard;
+/data is a single-device, single-layer dm-default-key mapping over the whole of userdata; the F2FS
+geometry is the one upstream supports; the running kernel contains f2fs_resize_fs; the vendor fstab
+declares resize support; the planned numbers are consistent offline and on the phone.
+Not shown: the real F2FS_IOC_RESIZE_FS call (never issued), the interrupted-write recovery path,
+Flyme after the split, and the kernel-side wiring to a partition named unixnu. Those stay owner
+decisions in their own rounds; the 9008/EDL reminder is due before the GPT write.
+
+Files (private, never committed): ~/Projects/m2468/evidence/e15-f2fs-2027-01-01-6fd9fc4b/
+(01..25 logs, f2fs-superblock.bin, plan-64gib/ with plan.json, plan.env and the four GPT regions).

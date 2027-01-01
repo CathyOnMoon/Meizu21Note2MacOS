@@ -184,7 +184,7 @@ DarwinBoot 自己的那一行 `DARWINBOOT: …` 在清屏前一闪而过，拍�
 - 录像包含私有磁盘标识，只用本机原文件，不发送到聊天、网站或公开仓库。Mac 端 `python3 -I scripts/gpt_uefi.py --video <绝对路径> --out ../evidence/gpt-uefi-<新编号>`。全量通过后，用 `gpt-split.py show --dump <目录>` 核实，再离线预览。槽位元数据可能已变化，不能直接把历史备份写回。
 - `python3 -I scripts/check-gpt-root.py` 只检查 SHNGROOT 内容与容量预算。`--dump` 只接受真实采集格式，不接受预览。不能把默认指向 Flyme `userdata` 的上游命令用于本机；尚无可刷目标。
 
-## 8. TWRP 会话（2027-01-01 E13/E14 实测；上游 UniXNU 的做法）
+## 8. TWRP 会话（2027-01-01 E13/E14/E15 三次实测；上游 UniXNU 的做法）
 
 TWRP 从**槽 a** 启动，内核用 `boot_a` 的原厂内核，不切槽。写入只有两条，逐条确认，会后都要恢复。手机先关机 → 音量下 + 电源进 fastboot。
 
@@ -193,8 +193,8 @@ TWRP 从**槽 a** 启动，内核用 `boot_a` 的原厂内核，不切槽。写�
 | 预检 | 只读 `getvar` | `unlocked: yes`、`current-slot: a`、**`slot-successful:a: yes`**（这样即使 TWRP 启动失败反复重启，也不消耗槽 a 的重试计数）、`snapshot-update-status: none`、电量；四个镜像按大小和 SHA-256 核对 |
 | ① | ⚠️ `fastboot flash recovery_a ~/Downloads/魅族21Note-TWRP刷入工具/twrp_Meizu21Note.img` | 104,857,600 字节，`478fb108…`，= 分区大小。正常开机不读 `recovery_a` |
 | ② | ⚠️ `fastboot flash misc <同目录>/misc.bin` | 8,192 字节，`837cb829…`，`boot-recovery` + 全零。临时命令字段 |
-| ③ | ⚠️ `fastboot reboot` | 进 TWRP 3.7.1_16-Meizu_21Note。解密密码框点取消，不要格式化 |
-| 工作 | `adb`（状态 `recovery`，uid 0） | 只读：`scripts/gpt-dump.py`、`dd if=`。TWRP 自己会把 `/metadata` 挂为读写；`/data` 不会自动挂载 |
+| ③ | ⚠️ `fastboot reboot` | 进 TWRP 3.7.1_16-Meizu_21Note。全程不要点 Wipe / 格式化 / Advanced wipe |
+| 工作 | `adb`（状态 `recovery`，uid 0） | TWRP 自己把 `/metadata` 挂为读写。E15 实测：没人在手机上操作时，TWRP **自动解密并把 `/data` 挂为读写**（`dm-10`，先跑了一遍 `fsck.f2fs`，无报错）；E13/E14 时 `/data` 未挂载。所以一次 TWRP 会话并不是「数据分区完全没动过」——挂载本身是正常的文件系统状态变化，等同 Flyme 开机。会话里的脚本只读（`dd if=`、`scripts/gpt-dump.py`、第 9 节的上游工具） |
 | ④ | ⚠️ `adb reboot bootloader` | 回 fastboot（`adb reboot` 不清 misc 里的命令） |
 | ⑤ | ⚠️ `fastboot flash recovery_a ~/Projects/m2468/flyme-pkg/MEIZU21NOTE_IMAGE/images/recovery.img` | 原厂 recovery，104,857,600 字节，`ea6bba56…` |
 | ⑥ | ⚠️ `fastboot flash misc <8 KiB 全零镜像>` | `9f1dcbc3…`，清除命令 |
@@ -202,4 +202,14 @@ TWRP 从**槽 a** 启动，内核用 `boot_a` 的原厂内核，不切槽。写�
 
 出问题时：TWRP 起不来或反复进 recovery → 长按电源 10–15 秒，音量下 + 电源回 fastboot，执行 ⑤⑥。每次 fastboot 写入前客户端会先打印一行 `Fetching super … FAILED`（本机不支持 fetch），与写入无关，看 `Writing '…' OKAY`。
 
-本机实测数据：TWRP 把 `sys.boot_completed` 也设为 1（上游 `twrp.sh` 用它判断「不在 Android」，在这台 TWRP 上会停）；adb 状态是 `recovery`；自带的 `sgdisk` 不支持 `-v`。
+本机实测数据：TWRP 把 `sys.boot_completed` 也设为 1（上游 `twrp.sh` 用它判断「不在 Android」，在这台 TWRP 上会停；`scripts/dual_sys` 的适配副本两处守卫同时接受 `/system/bin/recovery`）；adb 状态是 `recovery`；自带的 `sgdisk` 不支持 `-v`；有 `fsck.f2fs`，没有 `mkfs.f2fs` / `resize.f2fs`。
+
+## 9. F2FS 探测与上游 dual_sys 流程（2027-01-01 E15 实测；真正的分区**尚未执行、未授权**）
+
+上游流程：`docs/zh/porting/dual-system-partition.md`（UniXNU `58fd80fd…`）。本仓库的副本 `scripts/dual_sys/` 只多两行守卫（`m2468-adaptation.patch`），`gpt.py` / `f2fs-shrink.c` 与上游逐字节相同。
+
+1. **辅助程序**：GitHub Actions 的 `dual-sys-helper` 工作流在 arm64 runner 上把上游 `f2fs-shrink.c` 静态编译成 aarch64（run 53105866257：783,608 字节，`837749e0…`，自检与上游 12 个测试在 runner 上通过）。本机没有 Linux 交叉工具链，zig 等下载只有 10–170 KB/s。
+2. **探测（只读，E15 已做）**：TWRP 会话（第 8 节 ①–③）后，在 Mac 上运行 `python3 scripts/dual_sys/partition.py --adb /opt/homebrew/bin/adb inspect`，再 `plan --size-gib 64 --helper <f2fs-shrink> --output <私有新目录>`。`plan` 只把约 1 MiB 的包推进手机内存 `/tmp`，在手机上校验哈希并跑 `twrp.sh check`，输出 `CHECK OK; no filesystem or GPT writes`。先手动跑一次 `f2fs-shrink probe /dev/block/by-name/userdata` 并保留 stderr——上游 `partition.py` 会吞掉 helper 的报错文本。
+3. **E15 结果**（`evidence/e15-f2fs-probe-2027-01-01.txt`）：`/data` = `dm-10` 仅覆盖 `sda23`，尺寸与 GPT 条目一致（498,373,046,272 字节）；F2FS 4096 字节块、每段 512 块、每 section 1 段、单设备、非 zoned，`block_count` 121,673,107；原厂 fstab 自带 `checkpoint=fs,resize,fscompress`；运行中的 5.15.119 内核有 `f2fs_resize_fs`。64 GiB 方案：`unixnu` LBA 107,233,024–124,010,239，F2FS 121,673,107 → 104,895,379 块（上限 104,895,640），要移走 16,778,131 块，空闲 119,184,573 块。
+4. **真正分区（`partition.py apply`，每一步都是机主决定）**。执行前：机主确定 `unixnu` 容量；做一份当前数据的备份（E2 之后新产生的数据）；按约定提醒一次 9008/EDL 救砖手段本机没有；`plan-64gib/` 的方案只对当次 recovery 会话有效，`apply` 会重新生成。顺序（上游脚本，主机复核）：复核包哈希、设备、内核、两份 GPT 与快照一致 → 内核 `F2FS_IOC_RESIZE_FS` 缩容并核对两份超级块 → 正常卸载 `/data`（卸不掉就停，GPT 不动）→ 先写备份 GPT 并读回 → 再写主 GPT 并读回 → 保持 recovery 运行，重启 recovery 后 `partition.py verify --plan` → 解密挂载 Data 确认文件可读 → 再试 Android 启动。脚本不自动重试、不回滚；中断处理见上游文档「处理中断」。
+5. **不要做**：`Data` 读不出来时不要格式化；`unixnu` 在写入根镜像前保持未格式化；不要用上游构建报告里默认指向 Android `userdata` 的命令写镜像。
