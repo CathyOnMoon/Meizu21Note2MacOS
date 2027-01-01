@@ -1,6 +1,8 @@
 # 状态 — Meizu21Note2MacOS
 
 > 每次构建、每次真机启动后更新本页。状态只升到证据支持的那一级（`AGENTS.md` 规则 5）。
+>
+> 新读者/AI 助手：安装与操作顺序看 [AGENT-INSTALL.md](AGENT-INSTALL.md)；常见问答 [FAQ.md](FAQ.md)；坑 [PITFALLS.md](PITFALLS.md)。
 
 **当前：阶段 2 五轮刷写、七次内核启动已做（2026-12-31 08:52–14:57）。第 1 轮后加载器以 `Bad Buffer Size` 拒绝（`board.toml` 漏了
 `packed_data_ramdisk = true`，已修）；第 2 轮后内核跑起来，停在次核上线的 DEVELOPMENT 断言（sheng 的 `sheng_sigp_recover` 与 Apple 的
