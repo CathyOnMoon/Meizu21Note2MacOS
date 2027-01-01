@@ -1,0 +1,75 @@
+name: dual-sys helper
+
+# Static aarch64 Linux build of UniXNU's scripts/dual_sys/f2fs-shrink.c, the recovery helper of the
+# userdata/F2FS split (UniXNU docs/zh/porting/dual-system-partition.md: "AArch64 手机可在 Linux 上交叉编译
+# 静态辅助程序"). partition.py plan/apply pushes it to the recovery RAM (/tmp) of a TWRP session.
+#
+# The job fetches the UniXNU revision pinned in porting.toml (or the one given), builds the unchanged
+# source on an arm64 Linux runner, runs the rounding self-test and the upstream host tests there, and
+# uploads the binary with its SHA-256. No phone, no seed, no Apple file is involved.
+
+on:
+  workflow_dispatch:
+    inputs:
+      unixnu_ref:
+        description: "UniXNU revision holding scripts/dual_sys (empty: the commit pinned in porting.toml)"
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Resolve the UniXNU revision
+        run: |
+          ref="${{ inputs.unixnu_ref }}"
+          if [ -z "$ref" ]; then
+            ref=$(python3 - <<'EOF'
+            import re, tomllib
+            record = tomllib.load(open('porting.toml', 'rb'))
+            for area in record['area']:
+                for text in area.get('inputs', []):
+                    m = re.search(r'UniXNU framework at ([0-9a-f]{40})', text)
+                    if m:
+                        print(m.group(1))
+                        raise SystemExit
+            raise SystemExit('no UniXNU framework revision in porting.toml')
+          EOF
+          )
+          fi
+          echo "REF=$ref" >> "$GITHUB_ENV"
+      - name: Fetch UniXNU at that revision
+        run: |
+          mkdir -p "$RUNNER_TEMP/unixnu"
+          git -C "$RUNNER_TEMP/unixnu" init -q
+          git -C "$RUNNER_TEMP/unixnu" fetch -q --depth 1 https://github.com/UniXNU/UniXNU.git "$REF"
+          git -C "$RUNNER_TEMP/unixnu" checkout -q FETCH_HEAD
+          test "$(git -C "$RUNNER_TEMP/unixnu" rev-parse HEAD)" = "$REF"
+      - name: Build the static helper
+        run: |
+          test "$(uname -m)" = aarch64
+          cc=aarch64-linux-gnu-gcc
+          command -v "$cc" >/dev/null || cc=gcc
+          mkdir -p out/dual_sys
+          "$cc" -static -O2 -Wall -Wextra -Werror "$RUNNER_TEMP/unixnu/scripts/dual_sys/f2fs-shrink.c" -o out/dual_sys/f2fs-shrink
+          file out/dual_sys/f2fs-shrink | tee -a "$GITHUB_STEP_SUMMARY"
+          sha256sum out/dual_sys/f2fs-shrink | tee out/dual_sys/SHA256SUMS | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "UniXNU revision: $REF" >> out/dual_sys/SHA256SUMS
+      - name: Self-test and upstream host tests
+        run: |
+          out/dual_sys/f2fs-shrink self-test
+          python3 "$RUNNER_TEMP/unixnu/scripts/dual_sys/test_dual_sys.py"
+          sh -n "$RUNNER_TEMP/unixnu/scripts/dual_sys/twrp.sh"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: f2fs-shrink-aarch64
+          path: |
+            out/dual_sys/f2fs-shrink
+            out/dual_sys/SHA256SUMS
+          if-no-files-found: error
+          retention-days: 30
