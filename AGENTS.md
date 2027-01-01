@@ -25,6 +25,20 @@ of the Meizu 21 Note (m2468) macOS 27.3 port. The firmware platform lives in `ue
    `fsc`/`fsg`, `modemst*`, `recovery_b`, or `misc`/`recovery_a` outside an approved TWRP
    session. A procedure that needs one of them is a
    decision for the owner, never an agent's call.
+   **The real split (2027-01-01): the owner decided `unixnu` = 256 GiB and no further data
+   backup** ("给 macos 256G 吧，不用备份了，该备份的都备份了"), after being told that no 9008/EDL
+   recovery path exists here. That decision covers the *size* and the *backup* only: the split
+   itself — upstream `partition.py apply --size-gib 256`, which shrinks Flyme's F2FS `/data`
+   and rewrites both GPTs of LUN 0 (FLASHING.md section 9, step 4) — is **not** in any standing
+   allowlist. It needs (a) a fresh owner approval of the TWRP session (`recovery_a` + `misc`,
+   each command confirmed), (b) its own confirmation in the session with the exact command,
+   the old and new `userdata` size and the `unixnu` range, and (c) the restore confirmations
+   afterwards. Never run `apply` twice, never retry it after a stop; run `e16_split.py stage`
+   and read the recovery bundle's logs first. The root image goes to `unixnu` only; never run
+   the `fastboot flash userdata …` line that upstream's build report prints. Writing the new
+   `unixnu` partition (phase D: `fastboot flash unixnu <sparse root image>`) is likewise a
+   single owner-confirmed command per round, never standing; it is allowed only after the
+   split is verified and Flyme has booted once on the shrunk `userdata`.
 2. **Every write to the device is confirmed by the owner first.** Present the exact command,
    the slot the phone is on, the partition size and the image size; wait for the answer. Do not
    chain a flash with a reset or a reboot in one step. After any test, return the phone to
